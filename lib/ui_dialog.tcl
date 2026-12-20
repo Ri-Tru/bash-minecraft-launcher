@@ -44,6 +44,7 @@ set ACCENT "#6ea8fe"
 set CLOSE_HOVER "#d64545"
 
 wm withdraw .
+wm overrideredirect . 1
 wm title . $APP_NAME
 wm resizable . 0 0
 
