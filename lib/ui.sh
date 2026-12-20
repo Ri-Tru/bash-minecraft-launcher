@@ -5,6 +5,7 @@
 
 UI_FORMS_MODE=0
 UI_TK_DIALOGS=0
+UI_TK_HANDOFF=0
 UI_EXIT_LAUNCHER=0
 UI_FIELDS=()
 DASH_LABELS=()
@@ -251,6 +252,7 @@ ui_launch_version() {
 
     if run_task "启动 Minecraft $id" task_launch "$id"; then
         UI_EXIT_LAUNCHER=1
+        _ui_tk_signal_ready
         return 0
     fi
     ui_task_error "启动失败" "Minecraft $id 没有成功启动。\n\n请检查 Java 版本、显卡驱动和下方日志。"
@@ -1094,6 +1096,9 @@ _ui_tk_exec() {
         if [[ -n ${CACHE_DIR:-} ]]; then
             mkdir -p -- "$CACHE_DIR" 2>/dev/null || true
             export UI_WINDOW_STATE_FILE="$CACHE_DIR/ui-window.pos"
+            if (( ${UI_TK_HANDOFF:-0} )); then
+                export UI_WINDOW_READY_FILE="$CACHE_DIR/ui-handoff.ready"
+            fi
         fi
         if [[ $wish == "$root/usr/bin/wish8.6" ]]; then
             export LD_LIBRARY_PATH="$root/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
@@ -1104,44 +1109,126 @@ _ui_tk_exec() {
     )
 }
 
+# 选择类 Tk 窗口在输出结果后仍继续显示，等下一页 ready 后再退出。
+# 这里读结果文件而不是等 wish 退出，这样旧窗口可以覆盖窗口切换的间隙。
+_ui_tk_exec_choice() {
+    local script=$1
+    shift
+    local root wish fc result_file ready_file status_file pid rc choice status_code
+    if [[ -z ${CACHE_DIR:-} ]] || (( ! ${UI_TK_HANDOFF:-0} )); then
+        _ui_tk_exec "$script" "$@"
+        return $?
+    fi
+    root="$(_ui_tk_root)/tcltk"
+    wish=$(_ui_tk_wish) || return 1
+    if fc=$(_ui_fontconfig_file); then
+        :
+    else
+        fc=""
+    fi
+    mkdir -p -- "$CACHE_DIR" 2>/dev/null || true
+    result_file="$CACHE_DIR/.ui-choice.$$.$RANDOM"
+    ready_file="$CACHE_DIR/ui-handoff.ready"
+    status_file="$CACHE_DIR/.ui-status.$$.$RANDOM"
+    : >"$result_file" || return 1
+    : >"$status_file" || { rm -f -- "$result_file"; return 1; }
+    (
+        if [[ -n $fc ]]; then export FONTCONFIG_FILE="$fc"; fi
+        export UI_WINDOW_STATE_FILE="$CACHE_DIR/ui-window.pos"
+        export UI_WINDOW_READY_FILE="$ready_file"
+        export UI_WINDOW_STATUS_FILE="$status_file"
+        if [[ $wish == "$root/usr/bin/wish8.6" ]]; then
+            export LD_LIBRARY_PATH="$root/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+            export TCL_LIBRARY="$root/usr/lib/tcl8.6"
+            export TK_LIBRARY="$root/usr/lib/tk8.6"
+        fi
+        exec "$wish" "$script" "$@"
+    ) <&0 >"$result_file" 2>>"${MAIN_LOG:-/dev/null}" &
+    pid=$!
+    while :; do
+        if IFS= read -r choice <"$result_file"; then
+            rm -f -- "$result_file" "$status_file"
+            printf '%s' "$choice"
+            return 0
+        fi
+        if IFS= read -r status_code <"$status_file"; then
+            rm -f -- "$result_file" "$status_file"
+            if [[ $status_code =~ ^[0-9]+$ ]]; then
+                return "$status_code"
+            fi
+            return 1
+        fi
+        if ! kill -0 "$pid" 2>/dev/null; then
+            wait "$pid" 2>/dev/null
+            rc=$?
+            if IFS= read -r choice <"$result_file"; then
+                rm -f -- "$result_file" "$status_file"
+                printf '%s' "$choice"
+                return 0
+            fi
+            if IFS= read -r status_code <"$status_file"; then
+                rm -f -- "$result_file" "$status_file"
+                if [[ $status_code =~ ^[0-9]+$ ]]; then
+                    return "$status_code"
+                fi
+                return 1
+            fi
+            rm -f -- "$result_file" "$status_file"
+            return $rc
+        fi
+        sleep 0.02
+    done
+}
+
+_ui_tk_signal_ready() {
+    if (( ${UI_TK_HANDOFF:-0} )) && [[ -n ${CACHE_DIR:-} ]]; then
+        mkdir -p -- "$CACHE_DIR" 2>/dev/null || true
+        : >"$CACHE_DIR/ui-handoff.ready"
+    fi
+}
+
 # ui_tk_main <账号文字> <实例摘要> <程序版本> <Java 状态> <按钮...> <说明...>
 ui_tk_main() {
     local account=$1 instance=$2 version=$3 java_status=$4
     shift 4
-    _ui_tk_exec "$MODULE_DIR/ui_main.tcl" "$account" "$instance" "$version" "$java_status" "$@"
+    _ui_tk_exec_choice "$MODULE_DIR/ui_main.tcl" "$account" "$instance" "$version" "$java_status" "$@"
 }
 
 _ui_tk_dialog() {
     _ui_tk_exec "$MODULE_DIR/ui_dialog.tcl" "$APP_VERSION" "$@"
 }
 
+_ui_tk_dialog_choice() {
+    _ui_tk_exec_choice "$MODULE_DIR/ui_dialog.tcl" "$APP_VERSION" "$@"
+}
+
 ui_tk_gui_info() { _ui_tk_dialog info "$1" "${2:-}"; }
 ui_tk_gui_error() { _ui_tk_dialog error "$1" "${2:-}"; }
 ui_tk_gui_yesno() { _ui_tk_dialog yesno "$1" "${2:-}"; }
-ui_tk_gui_input() { _ui_tk_dialog input "$1" "${2:-}" "${3:-}"; }
-ui_tk_gui_text() { _ui_tk_dialog text "$1" "${2:-}"; }
+ui_tk_gui_input() { _ui_tk_dialog_choice input "$1" "${2:-}" "${3:-}"; }
+ui_tk_gui_text() { _ui_tk_dialog_choice text "$1" "${2:-}"; }
 ui_tk_gui_file_open() { _ui_tk_dialog file "$1" "${2:-$HOME}"; }
 ui_tk_gui_buttons() {
     local title=$1 prompt=$2
     shift 2
-    _ui_tk_dialog buttons "$title" "$prompt" "$@"
+    _ui_tk_dialog_choice buttons "$title" "$prompt" "$@"
 }
 ui_tk_gui_list() {
     local title=$1 prompt=$2
     shift 2
-    _ui_tk_dialog list "$title" "$prompt" "-" "$@"
+    _ui_tk_dialog_choice list "$title" "$prompt" "-" "$@"
 }
 ui_tk_gui_list_icons() {
     local icon_map=$1 title=$2 prompt=$3
     shift 3
-    _ui_tk_dialog list "$title" "$prompt" "$icon_map" "$@"
+    _ui_tk_dialog_choice list "$title" "$prompt" "$icon_map" "$@"
 }
 ui_tk_gui_progress() { _ui_tk_dialog progress "$1"; }
 ui_tk_form() {
     local title=$1 prompt=$2 ok=$3 cancel=$4
     shift 4
     prompt=${prompt//\\n/$'\n'}
-    _ui_tk_dialog form "$title" "$prompt" "$ok" "$cancel" "$@"
+    _ui_tk_dialog_choice form "$title" "$prompt" "$ok" "$cancel" "$@"
 }
 
 _ui_current_instance_label() {
@@ -1229,8 +1316,10 @@ ui_launcher_home() {
 ui_main() {
     if ui_tk_available; then
         UI_TK_DIALOGS=1
+        UI_TK_HANDOFF=1
     else
         UI_TK_DIALOGS=0
+        UI_TK_HANDOFF=0
     fi
     if zenity_forms_available; then
         UI_FORMS_MODE=1
@@ -1243,4 +1332,5 @@ ui_main() {
     fi
 
     ui_launcher_home
+    _ui_tk_signal_ready
 }

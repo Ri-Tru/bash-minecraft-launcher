@@ -67,9 +67,7 @@ proc ::drag_move {x y} {
     wm geometry . +${nx}+${ny}
 }
 proc ::result {text} {
-    puts $text
-    flush stdout
-    exit 0
+    ::ui_emit_result $text
 }
 
 set script_dir [file dirname [file normalize [info script]]]
@@ -122,7 +120,7 @@ proc ::new_window {show_close} {
         pack $versionLabel -side left -fill y -padx {8 0}
     }
     if {$show_close} {
-        set closeBtn [button $titlebar.close -text "✕" -command {exit $::cancel_code} \
+        set closeBtn [button $titlebar.close -text "✕" -command {::ui_cancel $::cancel_code} \
             -bg $::TITLE_BG -fg "#ffffff" -activebackground $::CLOSE_HOVER -activeforeground "#ffffff" \
             -relief flat -bd 0 -highlightthickness 0 -cursor hand2 \
             -font [list $::FONT 13 bold] -width 3 -takefocus 0]
@@ -144,7 +142,7 @@ proc ::new_window {show_close} {
     }
     set content [frame $root.content -bg $::BG -highlightthickness 0]
     pack $content -fill both -expand 1
-    wm protocol . WM_DELETE_WINDOW {exit $::cancel_code}
+    wm protocol . WM_DELETE_WINDOW {::ui_cancel $::cancel_code}
     if {$::app_icon ne ""} { catch {wm iconphoto . $::app_icon} }
     return $root
 }
@@ -173,6 +171,9 @@ proc ::show_window {width {focus_widget ""}} {
         focus -force $focus_widget
     } else {
         focus -force .
+    }
+    if {$::save_window_on_exit} {
+        after 50 ::signal_window_ready
     }
 }
 
@@ -235,7 +236,7 @@ proc ::page_motion {x y} {
 
 proc ::page_click {x y} {
     if {$x >= 14 && $x <= 256 && $y >= 20 && $y <= 70} {
-        exit $::cancel_code
+        ::ui_cancel $::cancel_code
     }
 }
 
@@ -390,7 +391,7 @@ if {$mode eq "list"} {
         set item [%W focus]
         if {$item ne ""} { ::result [%W item $item -text] }
     }
-    bind . <Escape> {exit 1}
+    bind . <Escape> {::ui_cancel 1}
     ::show_window 1080 $tv
     vwait forever
 }
@@ -409,7 +410,7 @@ if {$mode eq "buttons"} {
         incr y 76
     }
     $::page_c create text 316 566 -anchor w -text "单击条目直接打开" -fill "#8fa1bd" -font [list $::FONT 9]
-    bind . <Escape> {exit 1}
+    bind . <Escape> {::ui_cancel 1}
     ::show_window 1080
     vwait forever
 }
@@ -450,9 +451,9 @@ if {$mode eq "form"} {
         bind $e <Return> $::form_save
         bind $e <KP_Enter> $::form_save
     }
-    ::image_button 708 520 152 44 $::btn_secondary $::btn_secondary_hover $cancel_label $::PANEL_BG {exit 1} "#e6eefb"
+    ::image_button 708 520 152 44 $::btn_secondary $::btn_secondary_hover $cancel_label $::PANEL_BG {::ui_cancel 1} "#e6eefb"
     ::image_button 872 520 152 44 $::btn_primary $::btn_primary_hover $ok_label $::PANEL_BG $::form_save "#ffffff"
-    bind . <Escape> {exit 1}
+    bind . <Escape> {::ui_cancel 1}
     ::show_window 1080 $first_entry
     vwait forever
 }
@@ -482,7 +483,7 @@ if {$mode eq "text"} {
     set sb [::dark_scrollbar .root.content.sb [list $txt yview]]
     place $sb -x 1018 -y 46 -width 14 -height 490
     $txt configure -yscrollcommand [list $sb set]
-    bind . <Escape> {exit 0}
+    bind . <Escape> {::ui_cancel 0}
     ::show_window 1080
     vwait forever
 }
@@ -519,12 +520,12 @@ if {$mode eq "info" || $mode eq "error" || $mode eq "yesno"} {
         $c create text 28 78 -anchor nw -text $message -fill $::FG -font [list $::FONT 10] -width 644
     }
     if {$mode eq "yesno"} {
-        ::image_button 356 332 152 44 $::btn_secondary $::btn_secondary_hover "取消" $::BG {exit 1} "#e6eefb"
+        ::image_button 356 332 152 44 $::btn_secondary $::btn_secondary_hover "取消" $::BG {::ui_cancel 1} "#e6eefb"
         ::image_button 520 332 152 44 $::btn_primary $::btn_primary_hover "确定" $::BG {exit 0} "#ffffff"
     } else {
         ::image_button 520 332 152 44 $::btn_primary $::btn_primary_hover "确定" $::BG {exit 0} "#ffffff"
     }
-    bind . <Escape> {exit $::cancel_code}
+    bind . <Escape> {::ui_cancel $::cancel_code}
     ::show_window $W
     vwait forever
 }
@@ -559,9 +560,9 @@ if {$mode eq "input"} {
     set ::input_entry $e
     bind $e <Return> $submit
     bind $e <KP_Enter> $submit
-    ::image_button 316 232 152 44 $::btn_secondary $::btn_secondary_hover "取消" $::BG {exit 1} "#e6eefb"
+    ::image_button 316 232 152 44 $::btn_secondary $::btn_secondary_hover "取消" $::BG {::ui_cancel 1} "#e6eefb"
     ::image_button 480 232 152 44 $::btn_primary $::btn_primary_hover "确定" $::BG $submit "#ffffff"
-    bind . <Escape> {exit 1}
+    bind . <Escape> {::ui_cancel 1}
     ::show_window $W $e
     vwait forever
 }

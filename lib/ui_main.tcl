@@ -48,7 +48,7 @@ if {[regexp {^(.*)（离线）$} $account_line -> n]} {
 
 wm withdraw .
 wm overrideredirect . 1
-wm protocol . WM_DELETE_WINDOW {exit 1}
+wm protocol . WM_DELETE_WINDOW {::ui_quit 1}
 wm title . "启动器 - Bash Minecraft Launcher"
 wm resizable . 0 0
 
@@ -115,9 +115,7 @@ set hover_account_photo [::try_photo [file join $asset_dir hover_account.png]]
 if {$logo_image ne ""} { wm iconphoto . $logo_image }
 
 proc ::choose {label} {
-    puts $label
-    flush stdout
-    exit 0
+    ::ui_emit_result $label
 }
 
 proc ::start_move {x y} {
@@ -153,7 +151,7 @@ if {$app_version ne ""} {
         -bg $TITLE_BG -fg "#dce3ff" -font [list $FONT 9] -anchor w]
     pack $versionLabel -side left -fill y -padx {8 0}
 }
-set closeBtn [button $titlebar.close -text "✕" -command {exit 1} \
+set closeBtn [button $titlebar.close -text "✕" -command {::ui_quit 1} \
     -bg $TITLE_BG -fg "#ffffff" -activebackground $CLOSE_HOVER -activeforeground "#ffffff" \
     -relief flat -bd 0 -highlightthickness 0 -cursor hand2 \
     -font [list $FONT 13 bold] -width 3 -takefocus 0]
@@ -314,7 +312,7 @@ proc ::click {x y} {
 bind $canvas <Motion> {::motion %x %y}
 bind $canvas <Leave> {::motion -1 -1}
 bind $canvas <Button-1> {::click %x %y}
-bind . <Escape> {exit 1}
+bind . <Escape> {::ui_quit 1}
 
 # 根据内容尺寸居中窗口。
 update idletasks
@@ -336,5 +334,7 @@ if {[llength $anchor] == 2} {
     if {$y < 0} { set y 0 }
 }
 wm geometry . ${W}x${H}+${x}+${y}
+raise .
+after 50 ::signal_window_ready
 focus -force .
 grab set .

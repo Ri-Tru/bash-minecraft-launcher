@@ -123,8 +123,10 @@ setup_backend_for_gui() {
     fi
     if [[ $GUI_BACKEND != tui ]] && ui_tk_available; then
         UI_TK_DIALOGS=1
+        UI_TK_HANDOFF=1
     else
         UI_TK_DIALOGS=0
+        UI_TK_HANDOFF=0
     fi
     if [[ $GUI_BACKEND == tui ]]; then
         if [[ ! -t 0 && ! -r /dev/tty ]]; then
@@ -148,6 +150,7 @@ setup_backend_for_cli() {
     else
         UI_TK_DIALOGS=0
     fi
+    UI_TK_HANDOFF=0
     return 0
 }
 
