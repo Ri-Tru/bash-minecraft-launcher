@@ -47,8 +47,8 @@ $APP_NAME $APP_VERSION
   ./minecraft-launcher.sh [--backend 后端] [命令]
 
 图形界面（不带命令时打开）:
-  --backend auto|zenity|yad|kdialog|tui
-                              选择对话框后端；auto 自动检测，tui 为终端菜单
+  --backend auto|tk|zenity|yad|kdialog|tui
+                              选择界面后端；auto 优先使用本地 Tk，tui 为终端菜单
   gui                         启动图形界面（等同于不带命令）
 
 命令行:
@@ -117,15 +117,20 @@ runtime_init() {
 setup_backend_for_gui() {
     if ! gui_detect "$BACKEND_ARG"; then
         if [[ $BACKEND_ARG == auto ]]; then
-            die "没有找到图形对话框工具。请安装 zenity（推荐）、yad 或 kdialog 之一，或使用 --backend tui 运行终端界面。"
+            die "没有找到可用的图形界面工具。请安装本地 Tcl/Tk 运行时（scripts/install_ui_deps.sh）或 zenity/yad/kdialog，或使用 --backend tui。"
         fi
         die "找不到指定的界面后端: $BACKEND_ARG"
     fi
+    if [[ $GUI_BACKEND != tui ]] && ui_tk_available; then
+        UI_TK_DIALOGS=1
+    else
+        UI_TK_DIALOGS=0
+    fi
     if [[ $GUI_BACKEND == tui ]]; then
         if [[ ! -t 0 && ! -r /dev/tty ]]; then
-            die "当前环境没有可用终端。请安装 zenity/yad/kdialog 后重试。"
+            die "当前环境没有可用终端。请连接图形显示并安装本地 Tcl/Tk 或 zenity/yad/kdialog 后重试。"
         fi
-        printf '%s\n' "未找到图形对话框工具，已切换到终端界面。安装 zenity 后可获得完整图形界面。" >&2
+        printf '%s\n' "未找到可用的图形界面工具，已切换到终端界面。安装本地 Tcl/Tk 或 zenity 后可获得图形界面。" >&2
     fi
 }
 
@@ -137,6 +142,11 @@ setup_backend_for_cli() {
         fi
     else
         GUI_BACKEND="tui"
+    fi
+    if [[ $GUI_BACKEND == tk ]] && ui_tk_available; then
+        UI_TK_DIALOGS=1
+    else
+        UI_TK_DIALOGS=0
     fi
     return 0
 }

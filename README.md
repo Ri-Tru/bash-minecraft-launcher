@@ -1,18 +1,19 @@
 # Bash Minecraft Launcher
 
-一个以 **Bash** 为主体的 Minecraft 启动器，带图形界面，支持从 Mojang 官方下载版本、启动游戏、安装 Fabric / Forge / NeoForge、在 Modrinth 搜索并安装 Mod，以及离线账号和微软账号登录。下载、安装、账号等业务逻辑由 Bash 完成；主窗口使用本地 Tcl/Tk 绘制。
+一个以 **Bash** 为主体的 Minecraft 启动器，带图形界面，支持从 Mojang 官方下载版本、启动游戏、安装 Fabric / Forge / NeoForge、在 Modrinth 搜索并安装 Mod，以及离线账号和微软账号登录。下载、安装、账号等业务逻辑由 Bash 完成；主窗口和二级页面使用本地 Tcl/Tk 绘制。
 
-不依赖 Python、Node.js、Java 启动器框架或 `jq`。JSON 由仓库内的一个 awk 脚本解析；子界面使用系统已有的对话框工具（zenity / yad / kdialog）。
+不依赖 Python、Node.js、Java 启动器框架或 `jq`。JSON 由仓库内的一个 awk 脚本解析；主界面与二级页面由本地 Tcl/Tk 自绘，Tk 不可用时才回退到系统已有的对话框工具（zenity / yad / kdialog）或终端界面。
 
 界面参考 HMCL 的布局：左侧半透明侧边栏分 **账户 / 游戏 / 通用** 三组，放账号、实例管理、下载、资源管理和设置；右侧是 Minecraft 场景背景与右下角的“启动游戏”按钮；右上角 X 自绘。版本选择、下载/安装、Mod 搜索等在对应子界面中完成。
 
 ![主界面](docs/screenshots/main-menu.png)
 
-> 主界面使用本地 Tcl/Tk 运行时绘制；右上角 X 由启动器自绘，不依赖窗口管理器。
+> 主界面与二级页面使用本地 Tcl/Tk 运行时绘制；右上角 X 由启动器自绘，不依赖窗口管理器。
 
 ## 功能
 
 - **HMCL 风格主界面**：本地 Tcl/Tk 窗口，半透明侧边栏、Minecraft 场景背景、账号头像、分组导航、按当前加载器切换的实例图标、Java 版本状态、右下角“启动游戏”按钮；右上角自绘 X 退出，侧边栏项目点击即打开，不需要“选中列表项再点确定”。启动成功后启动器自动关闭
+- **二级页面统一 Tk 自绘**：实例管理、下载、资源、设置、日志、首次设置、Mod 搜索/管理等页面，以及列表、按钮、输入框、确认、错误和进度窗口都使用同一套本地 Tk 主题；仅在 Tk 不可用时回退到 zenity/yad/kdialog 或 TUI
 - **更少步骤**：下载/安装版本、Fabric、Forge、NeoForge 和 Mod 都直接执行，不再弹确认框和成功提示框
 - **图形界面**：启动台、版本列表、单页设置、Mod 搜索、安装进度、日志查看
 - **游戏下载**：读取 Mojang 官方版本清单，下载客户端、依赖库、资源索引与全部资源对象
@@ -41,12 +42,12 @@
 | Bash ≥ 4.3 | 必需 | 使用了关联数组、`wait -n` 等特性 |
 | aria2c、curl 或 wget | 至少一个 | 文件下载优先使用 aria2c，失败回退 curl/wget；微软账号登录和 OAuth/JSON API 请求必须使用 curl |
 | Java | 启动与加载器安装必需 | 运行游戏以及 Forge/NeoForge 无界面安装器；需要满足基础版本的 Java 要求 |
-| zenity / yad / kdialog | 图形界面必需 | 启动器会自动检测。主界面优先使用本地 Tcl/Tk 窗口；Tcl/Tk 不可用时回退到 zenity/yad 按钮界面或 kdialog/TUI 列表。单页设置和首次设置使用 zenity 4.x 的 `--forms`，其他情况逐项输入 |
-| Tcl/Tk 本地运行时 | 推荐，主界面使用 | 通过 `scripts/install_ui_deps.sh` 安装到仓库内 `.ui-deps/tcltk`；不调用 sudo、不修改系统包管理器；缺失时回退到 zenity/yad 按钮界面 |
+| Tcl/Tk 本地运行时 | 首要图形界面 | 通过 `scripts/install_ui_deps.sh` 安装到仓库内 `.ui-deps/tcltk`；主窗口和所有二级页面都由它绘制；不调用 sudo、不修改系统包管理器 |
+| zenity / yad / kdialog | 可选，Tk 不可用时回退 | 启动器会自动检测；Tk 不可用时回退到这些系统对话框工具，单页设置和首次设置使用 zenity 4.x 的 `--forms`，否则逐项输入 |
 | unzip、jar | 部分功能需要 | 旧版 natives 解压、本地 Mod 元数据检查需要 unzip 或 jar；NeoForge 官方 Maven 不可用时的安装器镜像回退需要两者 |
 | awk、sed、grep、sha1sum、md5sum | 必需 | 常见的 POSIX/系统工具 |
 
-项目**不使用** `jq`、Python、Node.js、Java 启动器库或任何需要编译的组件。想要图形界面就必须有某种对话框工具，这是唯一无法用 Bash 自己绘制的部分。
+项目**不使用** `jq`、Python、Node.js、Java 启动器库或任何需要编译的组件。图形界面由本地 Tcl/Tk 自绘；只有 Tk 不可用时才需要 zenity/yad/kdialog 作为对话框回退。
 
 主界面字体优先使用系统的 **Noto Sans CJK SC**；缺失时回退到仓库内附带的 **Unifont**（`assets/unifont-18.0.02.otf`），仍然找不到时回退到系统 Sans。
 
@@ -62,17 +63,18 @@ chmod +x minecraft-launcher.sh
 也可以显式指定界面后端：
 
 ```bash
-./minecraft-launcher.sh --backend zenity
+./minecraft-launcher.sh --backend tk
+./minecraft-launcher.sh --backend zenity  # Tk 不可用时使用系统对话框
 ./minecraft-launcher.sh --backend tui       # 终端菜单（不需要图形环境）
 ```
 
-主界面的自定义按钮窗口使用本地 Tcl/Tk 运行时。首次使用（或删除 `.ui-deps/` 后）执行一次：
+主界面和二级页面都使用本地 Tcl/Tk 运行时。首次使用（或删除 `.ui-deps/` 后）执行一次：
 
 ```bash
 scripts/install_ui_deps.sh
 ```
 
-脚本把 Tcl/Tk 解包到仓库内 `.ui-deps/tcltk`，不调用 `sudo`、不修改系统包管理器。缺少该本地运行时（或系统没有 `wish`）时，主界面会自动回退到 zenity/yad 多按钮对话框，功能不受影响。
+脚本把 Tcl/Tk 解包到仓库内 `.ui-deps/tcltk`，不调用 `sudo`、不修改系统包管理器。缺少该本地运行时（或系统没有 `wish`）时，启动器会回退到 zenity/yad/kdialog 对话框后端，功能不受影响。
 
 首次启动只弹出一个表单，填好离线用户名和内存（可留空使用默认值）后进入主界面。
 
@@ -230,7 +232,7 @@ OAuth 使用 `consumers` 租户和 `XboxLive.signin offline_access` 范围，随
 ## 命令行用法
 
 ```text
-./minecraft-launcher.sh [--backend auto|zenity|yad|kdialog|tui] [命令]
+./minecraft-launcher.sh [--backend auto|tk|zenity|yad|kdialog|tui] [命令]
 
 gui                                      打开图形界面（默认）
 install <Minecraft版本>                  下载/补全版本并设为当前版本
@@ -284,7 +286,7 @@ status                                   查看配置与已安装版本
 ./minecraft-launcher.sh launch fabric-loader-0.16.14-1.21.4 --dry-run
 ```
 
-CLI 命令默认使用终端进度输出；如果加 `--backend zenity` 等参数，也可以让 CLI 任务使用图形进度窗口。CLI 不会运行首次设置向导，未配置时使用默认值（用户名 `Player`、内存 `2048` 等）并在首次保存时写入配置。`account login` 打印设备码后会在终端等待；在浏览器完成登录即可。示例中的客户端 ID 只是格式占位符，必须替换为真实且已审核通过的 ID。
+CLI 命令默认使用终端进度输出；如果加 `--backend tk`、`--backend zenity` 等参数，也可以让 CLI 任务使用图形进度窗口。CLI 不会运行首次设置向导，未配置时使用默认值（用户名 `Player`、内存 `2048` 等）并在首次保存时写入配置。`account login` 打印设备码后会在终端等待；在浏览器完成登录即可。示例中的客户端 ID 只是格式占位符，必须替换为真实且已审核通过的 ID。
 
 ## 已验证环境
 
@@ -299,10 +301,10 @@ CLI 命令默认使用终端进度输出；如果加 `--backend zenity` 等参�
 - Forge `26.4.1-68.0.1`：安装器任务实际执行成功，生成 `26.4.1-forge-68.0.1`；dry-run 启动命令包含 `ForgeBootstrap` 与 `--launchTarget forge_client`
 - NeoForge `26.4.1.3-beta`：官方 Maven 不可达时自动使用镜像并修补安装器，实际安装成功并生成 `neoforge-26.4.1.3-beta`；dry-run 命令包含 `net.neoforged.fml.startup.Client` 和 NeoForge 参数
 - 微软账号：设备码请求实际到达 Microsoft 端点，错误客户端 ID 能被正确识别并记录；账号文件、离线/微软启动凭据、占位符、日志令牌脱敏与命令行 dry-run 通过离线/本地测试。**由于测试环境没有已通过 Mojang 审核的 Azure 客户端 ID 和可用的 Minecraft 账号，未完成一次真实成功登录**
-- 在 Xvfb 中验证：本地 Tcl/Tk 的 HMCL 风格侧边栏、场景背景、账号卡片、实例/资源/设置入口、右下角启动按钮、右上角自绘 X 退出、账号管理在未填写客户端 ID 时弹出说明、单页设置保存；版本列表、首次设置单表单、进度窗口
+- 在 Xvfb 中验证：本地 Tcl/Tk 的主界面与二级页面（实例列表、下载版本列表、资源按钮页、设置/首次设置表单、日志列表与文本页、确认/错误/输入/进度窗口），包括双击列表项、返回/关闭、进度协议、保存设置和首次设置
 - 验证了“搜索 Mod → 选中 → 自动安装最新兼容版本（含依赖）→ 自动返回启动台”的新流程，全程没有版本选择框和成功弹窗
 - 用一个假 Java 和最小版本验证了“主界面启动按钮 / 实例管理 → 启动成功 → 启动器自动退出”的调用链，假 Java 收到的用户名、版本和 classpath 参数正确
-- `tests/run.sh` 的 113 项离线测试覆盖 JSON 解析、Unicode 转义、URL 编码、UUID 算法、路径安全、library rules、版本继承、启动命令生成、Forge/NeoForge 版本选择、加载器识别、微软账号存储/凭据/日志脱敏、aria2c 优先调用与失败回退、本地 Tk 运行时检测与回退等
+- `tests/run.sh` 的 114 项离线测试覆盖 JSON 解析、Unicode 转义、URL 编码、UUID 算法、路径安全、library rules、版本继承、启动命令生成、Forge/NeoForge 版本选择、加载器识别、微软账号存储/凭据/日志脱敏、aria2c 优先调用与失败回退、本地 Tk 运行时检测与自动后端选择等
 
 对 x86_64 Linux 之外的平台，代码里有 `osx` / `windows` 的规则映射，但未做完整验证。
 
@@ -321,8 +323,8 @@ CLI 命令默认使用终端进度输出；如果加 `--backend zenity` 等参�
 - 不自动下载 Java。启动前会检查已安装 Java 的主版本并给出错误提示；旧版 Minecraft 在新 Java 上可能无法运行，需要在设置中指定对应 Java。
 - 不实现自定义分辨率、demo、快捷加入（quick play）等 feature 参数；这些 feature 规则按 `false` 处理。
 - 版本 JSON 的 `jar` 字段（部分 Forge/第三方 Profile 用来指向另一个客户端 JAR）没有做特殊处理；Fabric Profile 不使用该字段。
-- 主界面优先使用本地 Tcl/Tk 运行时并自绘右上角 X；Tcl/Tk 不可用时回退到 zenity/yad 多按钮界面（依赖窗口管理器的关闭按钮）。HMCL 风格主界面在 zenity 后端下已验证；yad 分支未在本机实测，kdialog 和 TUI 会回退为列表选择。单页设置和首次设置依赖 zenity 4.x 的 forms；旧版 zenity、yad、kdialog 和 TUI 会改为逐项输入。kdialog 的菜单在 Xvfb 下做过基本验证，但其进度条依赖会话 D-Bus 与可写的用户配置目录。
-- 本地 Tcl/Tk 运行时由 `scripts/install_ui_deps.sh` 通过系统仓库下载并解包到 `.ui-deps/tcltk`，不调用 `sudo`；该目录已被 `.gitignore` 忽略，删除后需要重新运行脚本，否则主界面回退到 zenity/yad 按钮界面。
+- 主界面和二级页面都优先使用本地 Tcl/Tk 运行时并自绘右上角 X；Tk 不可用时回退到 zenity/yad/kdialog（依赖窗口管理器的关闭按钮）或 TUI。Tk 下的主界面、实例/下载/资源/设置/日志页面、列表、按钮、表单、消息、输入、进度窗口均已做 Xvfb 交互验证；yad 分支未在本机实测，TUI 使用编号选择。设置和首次设置仍保留 zenity 4.x forms 与逐项输入回退；本地 Mod 的文件选择使用 Tk 内置文件对话框。
+- 本地 Tcl/Tk 运行时由 `scripts/install_ui_deps.sh` 通过系统仓库下载并解包到 `.ui-deps/tcltk`，不调用 `sudo`；该目录已被 `.gitignore` 忽略，删除后需要重新运行脚本，否则界面回退到系统对话框后端或终端。
 - 自动更新、多语言、皮肤/披风、Realms、服务器列表管理等不在范围内。
 
 ## 测试
@@ -356,13 +358,14 @@ lib/
 ├── loaders.sh            Forge/NeoForge 版本探测、安装器执行与镜像回退
 ├── fabric.sh             Fabric Meta 与 Profile 安装
 ├── mods.sh               Modrinth 搜索/版本/依赖解析/安装、本地 Mod 管理
-├── gui.sh                zenity / yad / kdialog / TUI 对话框与进度窗口
-├── ui.sh                 主界面、游戏实例/资源管理子界面、设置与日志工作流
-└── ui_main.tcl           本地 Tcl/Tk 主窗口（HMCL 式侧边栏 + 自绘右上角 X）
+├── gui.sh                Tk 路由及 zenity / yad / kdialog / TUI 回退
+├── ui.sh                 主界面、二级页面工作流、Tk 对话框封装
+├── ui_main.tcl           本地 Tcl/Tk 主窗口（HMCL 式侧边栏 + 自绘右上角 X）
+└── ui_dialog.tcl         本地 Tcl/Tk 二级页面/对话框（列表、表单、消息、进度等）
 scripts/
 └── install_ui_deps.sh    下载并解包本地 Tcl/Tk 运行时（不使用 sudo）
 assets/                   背景、图标与 Unifont 字体素材（由项目使用者提供）
-assets/ui/                主窗口背景、logo、头像、功能图标、按钮与悬停资源（PNG）
+assets/ui/                主窗口/二级页面背景、logo、头像、功能图标、页面面板、按钮、输入框与悬停资源（PNG）
 tests/
 ├── run.sh                离线单元/集成测试
 └── fixtures/             最小版本 JSON、Fabric Profile、Forge/NeoForge 元数据样例
@@ -373,11 +376,12 @@ docs/screenshots/         界面截图
 
 ## 设计说明
 
-- 主界面只保留五个功能入口：账号管理（账户区）、游戏实例管理、下载、资源管理、设置。游戏版本、安装加载器、日志归入“实例管理”，Mod 相关操作归入“资源管理”；右下角另有直接启动当前实例的按钮，侧边栏底部显示 Java 状态；主窗口使用本地 Tcl/Tk 绘制，右上角自绘 X 退出。启动成功后启动器直接退出，避免抢走游戏窗口焦点。
+- 主界面只保留五个功能入口：账号管理（账户区）、游戏实例管理、下载、资源管理、设置。游戏版本、安装加载器、日志归入“实例管理”，Mod 相关操作归入“资源管理”；右下角另有直接启动当前实例的按钮，侧边栏底部显示 Java 状态；主窗口与二级页面均使用本地 Tcl/Tk 绘制，右上角自绘 X 退出。启动成功后启动器直接退出，避免抢走游戏窗口焦点。
+- 二级页面与主窗口共用标题栏、场景背景、字体和配色；列表采用双击直接打开/执行，按钮页面单击即执行，表单页面使用“保存/取消”按钮，侧边栏提供返回入口。
 - Forge 和 NeoForge 使用官方无界面安装器完成客户端安装，生成标准的继承版本 JSON 后复用同一套依赖收集与启动逻辑；NeoForge 在官方 Maven 不可达时使用镜像并修补安装器下载地址。
 - 微软账号使用 OAuth 设备码流程；refresh token 与 Minecraft 访问令牌保存在权限 600 的文件中，启动命令日志会对令牌脱敏。
 - JSON 解析器把 JSON 展平成 `路径<TAB>类型<TAB>值`，由 Bash 加载到关联数组；数组下标是 JSON Pointer。这样可以在 Bash 中完成版本继承、rules 判断和 Modrinth 数据读取，而不需要 `jq` 或 Python。
-- 下载使用 Bash 作业控制 + `wait -n` 实现并发池；每个 worker 下载到临时文件，校验 SHA1 后再原子 `mv` 到目标位置。常规文件型下载收口到 `http_fetch`：检测到 aria2c 时优先调用 aria2c，失败后回退到 curl/wget；NeoForge 官方/镜像探测使用带短连接超时的 `_nf_get`，同样优先 aria2c 并回退 curl/wget。进度协议只有两种行：`# 文本` 和 `0-100` 的百分比，便于 zenity/yad 进度窗口使用。
+- 下载使用 Bash 作业控制 + `wait -n` 实现并发池；每个 worker 下载到临时文件，校验 SHA1 后再原子 `mv` 到目标位置。常规文件型下载收口到 `http_fetch`：检测到 aria2c 时优先调用 aria2c，失败后回退到 curl/wget；NeoForge 官方/镜像探测使用带短连接超时的 `_nf_get`，同样优先 aria2c 并回退 curl/wget。进度协议只有两种行：`# 文本` 和 `0-100` 的百分比，Tk（以及回退的 zenity/yad）进度窗口都读取这套协议。
 - 调用 aria2c 时显式指定目录、文件名、重试和分段参数，并忽略 `~/.aria2/aria2.conf` 中的目录/改名/钩子等配置（`http_proxy` 等环境变量仍生效），避免与启动器自身的下载管理冲突；最终 SHA1 校验仍由启动器完成。
 - 启动命令以数组方式构建，占位符按版本 JSON 中的定义替换，不经过额外 shell 解析，因此路径中的空格不会破坏参数。
 - 游戏进程用 `nohup` 脱离启动器，工作目录设为游戏目录（与官方启动器一致）；启动器只负责确认进程在最初几秒仍存活。

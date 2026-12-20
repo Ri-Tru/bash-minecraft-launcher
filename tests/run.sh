@@ -290,6 +290,9 @@ export MC_LAUNCHER_UI_DEPS="$UI_TEST_ROOT"
 DISPLAY=:test GUI_BACKEND=zenity
 check_eq "本地 Tk wish 路径" "$(_ui_tk_wish)" "$UI_TEST_ROOT/tcltk/usr/bin/wish8.6"
 if ui_tk_available; then ok "检测到本地 Tk 运行时"; else bad "未检测到本地 Tk 运行时"; fi
+DISPLAY=:test GUI_BACKEND=auto
+gui_detect auto >/dev/null
+check_eq "auto 优先本地 Tk" "$GUI_BACKEND" "tk"
 GUI_BACKEND=tui
 if ui_tk_available; then bad "TUI 模式不应使用 Tk"; else ok "TUI 模式回退"; fi
 GUI_BACKEND=zenity

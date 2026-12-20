@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# gui.sh - 图形对话框后端（zenity / yad / kdialog）与终端回退。
+# gui.sh - 图形界面后端：本地 Tk 优先，回退 zenity / yad / kdialog / 终端。
 
 GUI_BACKEND="tui"
 GUI_LIST_WIDTH=900
@@ -11,6 +11,10 @@ gui_detect() {
     case $want in
         auto)
             local candidate
+            if declare -F _ui_tk_runtime_available >/dev/null 2>&1 && _ui_tk_runtime_available; then
+                GUI_BACKEND="tk"
+                return 0
+            fi
             for candidate in zenity yad kdialog; do
                 if command -v "$candidate" >/dev/null 2>&1; then
                     GUI_BACKEND=$candidate
@@ -23,6 +27,13 @@ gui_detect() {
         zenity|yad|kdialog)
             if command -v "$want" >/dev/null 2>&1; then
                 GUI_BACKEND=$want
+                return 0
+            fi
+            return 1
+            ;;
+        tk)
+            if declare -F _ui_tk_runtime_available >/dev/null 2>&1 && _ui_tk_runtime_available; then
+                GUI_BACKEND="tk"
                 return 0
             fi
             return 1
@@ -69,6 +80,10 @@ _tui_prompt() {
 gui_info() {
     local title=$1 message=${2:-}
     message=${message//\\n/$'\n'}
+    if (( ${UI_TK_DIALOGS:-0} )); then
+        ui_tk_gui_info "$title" "$message"
+        return 0
+    fi
     case $GUI_BACKEND in
         zenity)
             zenity --info --title="$(_gui_title "$title")" --text="$message" \
@@ -91,6 +106,10 @@ gui_info() {
 gui_error() {
     local title=$1 message=${2:-}
     message=${message//\\n/$'\n'}
+    if (( ${UI_TK_DIALOGS:-0} )); then
+        ui_tk_gui_error "$title" "$message"
+        return 0
+    fi
     case $GUI_BACKEND in
         zenity)
             zenity --error --title="$(_gui_title "$title")" --text="$message" \
@@ -114,6 +133,10 @@ gui_error() {
 gui_yesno() {
     local title=$1 message=${2:-}
     message=${message//\\n/$'\n'}
+    if (( ${UI_TK_DIALOGS:-0} )); then
+        ui_tk_gui_yesno "$title" "$message"
+        return $?
+    fi
     case $GUI_BACKEND in
         zenity)
             zenity --question --title="$(_gui_title "$title")" --text="$message" \
@@ -145,6 +168,10 @@ gui_yesno() {
 gui_input() {
     local title=$1 prompt=$2 default=${3:-}
     prompt=${prompt//\\n/$'\n'}
+    if (( ${UI_TK_DIALOGS:-0} )); then
+        ui_tk_gui_input "$title" "$prompt" "$default"
+        return $?
+    fi
     case $GUI_BACKEND in
         zenity)
             zenity --entry --title="$(_gui_title "$title")" --text="$prompt" \
@@ -180,6 +207,10 @@ gui_input() {
 # gui_text <标题> <文件>
 gui_text() {
     local title=$1 file=$2
+    if (( ${UI_TK_DIALOGS:-0} )); then
+        ui_tk_gui_text "$title" "$file"
+        return 0
+    fi
     case $GUI_BACKEND in
         zenity)
             zenity --text-info --title="$(_gui_title "$title")" --filename="$file" \
@@ -207,6 +238,10 @@ gui_text() {
 # gui_file_open <标题> <起始目录>；返回所选文件路径，取消返回 1。
 gui_file_open() {
     local title=$1 start_dir=${2:-$HOME}
+    if (( ${UI_TK_DIALOGS:-0} )); then
+        ui_tk_gui_file_open "$title" "$start_dir"
+        return $?
+    fi
     case $GUI_BACKEND in
         zenity)
             zenity --file-selection --title="$(_gui_title "$title")" \
@@ -244,6 +279,10 @@ gui_list() {
     local title=$1 prompt=$2
     shift 2
     prompt=${prompt//\\n/$'\n'}
+    if (( ${UI_TK_DIALOGS:-0} )); then
+        ui_tk_gui_list "$title" "$prompt" "$@"
+        return $?
+    fi
     local -a headers=("$@") raw=() cells=() flat=() args=()
     local row ncols=${#headers[@]} i count=0 choice idx
 
@@ -330,12 +369,30 @@ gui_list() {
     esac
 }
 
+# 与 gui_list 相同，但允许传入第一列到图标文件的映射（仅 Tk 后端显示图标）。
+gui_list_icons() {
+    local icon_map=$1
+    shift
+    local title=$1 prompt=$2
+    shift 2
+    prompt=${prompt//\\n/$'\n'}
+    if (( ${UI_TK_DIALOGS:-0} )); then
+        ui_tk_gui_list_icons "$icon_map" "$title" "$prompt" "$@"
+    else
+        gui_list "$title" "$prompt" "$@"
+    fi
+}
+
 # 用法: gui_buttons <标题> <提示> <按钮1> <按钮2> ...
 # 显示可直接点击的按钮对话框，返回被点击按钮的文字；关闭窗口或取消返回 1。
 gui_buttons() {
     local title=$1 prompt=$2
     shift 2
     prompt=${prompt//\\n/$'\n'}
+    if (( ${UI_TK_DIALOGS:-0} )); then
+        ui_tk_gui_buttons "$title" "$prompt" "$@"
+        return $?
+    fi
     local -a labels=("$@")
     local n=${#labels[@]} b rc out i
     (( n > 0 )) || return 1
@@ -382,6 +439,10 @@ gui_buttons() {
 
 gui_progress() {
     local title=$1 line
+    if (( ${UI_TK_DIALOGS:-0} )); then
+        ui_tk_gui_progress "$title"
+        return $?
+    fi
     case $GUI_BACKEND in
         zenity)
             zenity --progress --title="$(_gui_title "$title")" --text="准备中..." \

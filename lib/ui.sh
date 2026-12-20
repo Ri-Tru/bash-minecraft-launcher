@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # ui.sh - 启动器界面
 #
-# 主界面使用四个直接按钮：账号管理、游戏实例管理、资源管理、设置。
-# 选择版本、搜索 Mod、编辑设置等需要输入或选择的操作放在各自的子界面里。
+# 主界面与二级页面优先使用本地 Tcl/Tk 自绘；Tk 不可用时回退到系统对话框工具或终端。
 
 UI_FORMS_MODE=0
+UI_TK_DIALOGS=0
 UI_EXIT_LAUNCHER=0
 UI_FIELDS=()
 DASH_LABELS=()
@@ -89,6 +89,19 @@ ui_selected_version_or_empty() {
     return 1
 }
 
+_ui_ui_asset() {
+    printf '%s' "$MODULE_DIR/../assets/ui/$1"
+}
+
+_ui_loader_icon() {
+    case ${1:-vanilla} in
+        fabric)   _ui_ui_asset loader_fabric_32.png ;;
+        forge)    _ui_ui_asset loader_forge_32.png ;;
+        neoforge) _ui_ui_asset loader_neoforge_32.png ;;
+        *)        _ui_ui_asset loader_default_32.png ;;
+    esac
+}
+
 # 构建首页版本列表：当前版本在最前，其余版本随后。
 ui_build_version_choices() {
     local id label
@@ -115,7 +128,7 @@ ui_build_version_choices() {
 # 选择要下载/安装或安装 Fabric 的 Minecraft 版本。
 # 列表底部提供“手动输入版本号”和“刷新版本清单”，避免为次要功能增加一级菜单。
 ui_choose_manifest_version() {
-    local title=${1:-选择 Minecraft 版本} rows id type status choice manual
+    local title=${1:-选择 Minecraft 版本} rows id type status choice manual map
 
     while :; do
         if ! manifest_load; then
@@ -136,9 +149,22 @@ ui_choose_manifest_version() {
         done)
         rows+=$'\n手动输入版本号…\t其他\t较旧或清单之外的版本\n刷新版本清单\t操作\t重新从 Mojang 获取列表'
 
-        choice=$(printf '%s\n' "$rows" | gui_list "$title" \
-            "显示最新 100 个版本。选中后点“确定”；也可以手动输入版本号。" \
-            "版本号" "类型" "状态") || return 1
+        map="$CACHE_DIR/.ui-version-icons.$$.$RANDOM.tsv"
+        : >"$map" 2>/dev/null || map=""
+        if [[ -n $map ]]; then
+            while IFS=$'\t' read -r id type status; do
+                [[ -n $id ]] || continue
+                [[ $id == 手动输入版本号… || $id == 刷新版本清单 ]] && continue
+                printf '%s\t%s\n' "$id" "$(_ui_ui_asset loader_default_32.png)" >>"$map"
+            done <<<"$rows"
+        fi
+        if ! choice=$(printf '%s\n' "$rows" | gui_list_icons "${map:--}" "$title" \
+            "显示最新 100 个版本。双击版本直接安装；也可以手动输入版本号。" \
+            "版本号" "类型" "状态"); then
+            [[ -n $map ]] && rm -f -- "$map"
+            return 1
+        fi
+        [[ -n $map ]] && rm -f -- "$map"
 
         case $choice in
             手动输入版本号…)
@@ -453,8 +479,40 @@ ui_first_run_fallback() {
     return 0
 }
 
+ui_first_run_tk() {
+    local out value
+
+    if out=$(ui_tk_form "首次设置" \
+        "欢迎使用 Bash Minecraft Launcher。\n\n设置离线用户名和游戏内存；微软账号可在进入主界面后登录。" \
+        "开始使用" "跳过" \
+        "离线用户名" "$CFG_USERNAME" \
+        "内存（MB）" "$CFG_MEMORY"); then
+        ui_parse_fields 2 "$out"
+        value=$(_ui_trim "${UI_FIELDS[0]}"); [[ -n $value ]] || value=$CFG_USERNAME
+        if valid_username "$value"; then
+            CFG_USERNAME=$value
+        else
+            gui_error "用户名无效" "用户名只能包含字母、数字和下划线，长度 1-16。已保留原用户名：$CFG_USERNAME"
+        fi
+        value=$(_ui_trim "${UI_FIELDS[1]}"); [[ -n $value ]] || value=$CFG_MEMORY
+        if [[ $value =~ ^[0-9]+$ ]] && (( value >= 512 && value <= 65536 )); then
+            CFG_MEMORY=$value
+        else
+            gui_error "内存值无效" "请输入 512 到 65536 之间的整数。已保留原设置：$CFG_MEMORY MB"
+        fi
+    fi
+
+    CFG_SETUP_DONE=1
+    save_config || gui_error "保存失败" "无法保存配置到：$CONFIG_FILE"
+    return 0
+}
+
 ui_first_run() {
     if [[ $CFG_SETUP_DONE == 1 ]]; then
+        return 0
+    fi
+    if (( UI_TK_DIALOGS )); then
+        ui_first_run_tk
         return 0
     fi
     if (( UI_FORMS_MODE )); then
@@ -624,7 +682,63 @@ ui_settings_fallback() {
     return 0
 }
 
+ui_settings_tk() {
+    local out
+    local new_user new_mem new_java new_dir new_threads new_ms_client
+
+    if ! out=$(ui_tk_form "设置" "修改下面的设置后点击“保存”；留空会保持当前值。" "保存" "取消" \
+        "离线用户名" "$CFG_USERNAME" \
+        "内存（MB）" "$CFG_MEMORY" \
+        "Java 路径" "$CFG_JAVA" \
+        "游戏目录" "$CFG_GAME_DIR" \
+        "并发下载数" "$CFG_THREADS" \
+        "微软客户端 ID" "$CFG_MS_CLIENT_ID"); then
+        return 0
+    fi
+    ui_parse_fields 6 "$out"
+    new_user=$(_ui_trim "${UI_FIELDS[0]}");   [[ -n $new_user ]] || new_user=$CFG_USERNAME
+    new_mem=$(_ui_trim "${UI_FIELDS[1]}");     [[ -n $new_mem ]] || new_mem=$CFG_MEMORY
+    new_java=$(_ui_trim "${UI_FIELDS[2]}");    [[ -n $new_java ]] || new_java=$CFG_JAVA
+    new_dir=$(_ui_trim "${UI_FIELDS[3]}");     [[ -n $new_dir ]] || new_dir=$CFG_GAME_DIR
+    new_threads=$(_ui_trim "${UI_FIELDS[4]}"); [[ -n $new_threads ]] || new_threads=$CFG_THREADS
+    new_ms_client=$(_ui_trim "${UI_FIELDS[5]}"); [[ -n $new_ms_client ]] || new_ms_client=$CFG_MS_CLIENT_ID
+
+    if [[ $new_user != "$CFG_USERNAME" ]] && ! valid_username "$new_user"; then
+        gui_error "用户名无效" "用户名只能包含字母、数字和下划线，长度 1-16。"
+        return 0
+    fi
+    if [[ $new_mem != "$CFG_MEMORY" ]] &&
+       { ! [[ $new_mem =~ ^[0-9]+$ ]] || (( new_mem < 512 || new_mem > 65536 )); }; then
+        gui_error "内存值无效" "请输入 512 到 65536 之间的整数。"
+        return 0
+    fi
+    if [[ $new_java != "$CFG_JAVA" ]] && ! _ui_java_ok "$new_java"; then
+        gui_error "Java 路径无效" "无法运行或识别该 Java：$new_java"
+        return 0
+    fi
+    if [[ $new_dir != "$CFG_GAME_DIR" ]] && ! _ui_game_dir_ok "$new_dir"; then
+        gui_error "游戏目录无效" "请输入一个可创建/可访问的绝对路径：\n$new_dir"
+        return 0
+    fi
+    if [[ $new_threads != "$CFG_THREADS" ]] &&
+       { ! [[ $new_threads =~ ^[0-9]+$ ]] || (( new_threads < 1 || new_threads > 16 )); }; then
+        gui_error "并发数无效" "请输入 1 到 16 之间的整数。"
+        return 0
+    fi
+    if [[ $new_ms_client != "$CFG_MS_CLIENT_ID" ]] && ! valid_uuid "$new_ms_client"; then
+        gui_error "微软客户端 ID 无效" "请输入 Azure 应用的客户端 ID（UUID 格式，例如 00000000-0000-0000-0000-000000000000）。"
+        return 0
+    fi
+
+    _ui_commit_settings "$new_user" "$new_mem" "$new_java" "$new_dir" "$new_threads" "$new_ms_client"
+    return 0
+}
+
 ui_settings() {
+    if (( UI_TK_DIALOGS )); then
+        ui_settings_tk
+        return 0
+    fi
     if (( UI_FORMS_MODE )); then
         ui_settings_zenity
     else
@@ -647,7 +761,7 @@ ui_loader_label() {
 
 # 选择 Mod 安装上下文，输出 "<版本>\t<加载器>\t<Minecraft版本>"。
 ui_mods_pick_context() {
-    local target="" loader="" mc="" rows="" id l base
+    local target="" loader="" mc="" rows="" id l base map
 
     if [[ -n ${CFG_SELECTED_VERSION:-} ]] && ui_version_installed "$CFG_SELECTED_VERSION"; then
         l=$(version_loader "$CFG_SELECTED_VERSION")
@@ -672,11 +786,21 @@ ui_mods_pick_context() {
         gui_info "安装 Mod" "还没有安装任何 Fabric、Forge 或 NeoForge 版本。\n\n请先从主界面安装一个加载器版本。"
         return 1
     fi
-    if ! target=$(printf '%s\n' "$rows" | gui_list "选择 Mod 加载器版本" \
-        "当前选择的版本不是 Fabric、Forge 或 NeoForge。\n选择用于确定 Mod 兼容性的版本（Mod 会安装到共享的 mods 目录）：" \
+    map="$CACHE_DIR/.ui-mod-context-icons.$$.$RANDOM.tsv"
+    : >"$map" 2>/dev/null || map=""
+    if [[ -n $map ]]; then
+        while IFS=$'\t' read -r id l base; do
+            [[ -n $id && -n $l ]] || continue
+            printf '%s\t%s\n' "$id" "$(_ui_loader_icon "$l")" >>"$map"
+        done <<<"$rows"
+    fi
+    if ! target=$(printf '%s\n' "$rows" | gui_list_icons "${map:--}" "选择 Mod 加载器版本" \
+        "当前选择的版本不是 Fabric、Forge 或 NeoForge。\n双击选择用于确定 Mod 兼容性的版本（Mod 会安装到共享的 mods 目录）：" \
         "版本" "加载器" "Minecraft"); then
+        [[ -n $map ]] && rm -f -- "$map"
         return 1
     fi
+    [[ -n $map ]] && rm -f -- "$map"
     l=$(version_loader "$target") || return 1
     mc=$(version_base "$target" 2>/dev/null || true)
     [[ -n $mc && $l != vanilla ]] || return 1
@@ -711,7 +835,7 @@ ui_mods_search_install() {
         return 0
     fi
     if ! project=$(modrinth_search_rows | gui_list "安装 Mod - 搜索结果" \
-        "Minecraft $mc · $label · 共 $n 条结果\n选中一个 Mod，将自动安装最新兼容版本及必需依赖。" \
+        "Minecraft $mc · $label · 共 $n 条结果\n双击一个 Mod，将自动安装最新兼容版本及必需依赖。" \
         "项目 ID" "名称" "作者" "下载量" "简介"); then
         rm -f -- "$tmp"
         return 0
@@ -771,7 +895,7 @@ ui_mods_manage() {
         return 0
     fi
     name=$(printf '%s\n' "$rows" | gui_list "管理 Mod" \
-        "以下为 mods 目录中的 JAR 文件（大小单位：字节）。选中后可删除：" "文件名" "大小") || return 0
+        "以下为 mods 目录中的 JAR 文件（大小单位：字节）。双击要删除的文件：" "文件名" "大小") || return 0
     [[ -n $name ]] || return 0
     if gui_yesno "删除 Mod" "确定删除 $name 吗？\n\n此操作不可撤销。删除后请重启游戏。"; then
         if ! mods_remove_file "$name"; then
@@ -819,12 +943,18 @@ ui_logs() {
 
 # 游戏实例管理：启动已安装版本，下载/补全版本，安装加载器，查看日志。
 ui_game_instances() {
-    local rows choice i id label
+    local rows choice i id label map loader
 
     while :; do
         ui_build_version_choices
         rows=""
+        map="$CACHE_DIR/.ui-instance-icons.$$.$RANDOM.tsv"
+        : >"$map" 2>/dev/null || map=""
         for ((i = 0; i < ${#DASH_LABELS[@]}; i++)); do
+            if [[ -n $map ]]; then
+                loader=$(version_loader "${DASH_IDS[$i]}" 2>/dev/null || true)
+                printf '启动游戏：%s\t%s\n' "${DASH_LABELS[$i]}" "$(_ui_loader_icon "$loader")" >>"$map"
+            fi
             if [[ ${DASH_IDS[$i]} == "${CFG_SELECTED_VERSION:-}" ]]; then
                 rows+="启动游戏：${DASH_LABELS[$i]}"$'\t'"当前版本 · 点击启动"$'\n'
             else
@@ -842,10 +972,20 @@ ui_game_instances() {
         rows+="安装NeoForge"$'\t'"自动使用最新 NeoForge（可能为 beta）"$'\n'
         rows+="查看日志"$'\t'"任务、游戏与启动器日志"$'\n'
         rows+="返回主界面"$'\t'"回到主功能菜单"$'\n'
+        if [[ -n $map ]]; then
+            printf '下载/安装游戏\t%s\n' "$(_ui_ui_asset download_32.png)" >>"$map"
+            printf '安装Fabric\t%s\n' "$(_ui_ui_asset loader_fabric_32.png)" >>"$map"
+            printf '安装Forge\t%s\n' "$(_ui_ui_asset loader_forge_32.png)" >>"$map"
+            printf '安装NeoForge\t%s\n' "$(_ui_ui_asset loader_neoforge_32.png)" >>"$map"
+        fi
 
-        choice=$(printf '%s' "$rows" | gui_list "游戏实例管理" \
-            "当前版本：${CFG_SELECTED_VERSION:-未选择}\n双击列表项可直接打开/启动；也可选中后点“确定”。" \
-            "操作" "说明") || return 0
+        if ! choice=$(printf '%s' "$rows" | gui_list_icons "${map:--}" "游戏实例管理" \
+            "当前版本：${CFG_SELECTED_VERSION:-未选择}\n双击版本直接启动，或双击操作项打开功能。" \
+            "操作" "说明"); then
+            [[ -n $map ]] && rm -f -- "$map"
+            return 0
+        fi
+        [[ -n $map ]] && rm -f -- "$map"
 
         if [[ $choice == 启动游戏：* ]]; then
             label=${choice#启动游戏：}
@@ -908,11 +1048,16 @@ _ui_tk_wish() {
     command -v wish8.6 2>/dev/null || command -v wish 2>/dev/null
 }
 
-ui_tk_available() {
-    [[ $GUI_BACKEND != tui ]] || return 1
+_ui_tk_runtime_available() {
     [[ -n ${DISPLAY:-} ]] || return 1
     [[ -f "$MODULE_DIR/ui_main.tcl" ]] || return 1
+    [[ -f "$MODULE_DIR/ui_dialog.tcl" ]] || return 1
     _ui_tk_wish >/dev/null 2>&1
+}
+
+ui_tk_available() {
+    [[ ${GUI_BACKEND:-tui} != tui ]] || return 1
+    _ui_tk_runtime_available
 }
 
 _ui_fontconfig_file() {
@@ -933,10 +1078,9 @@ _ui_fontconfig_file() {
     printf '%s' "$file"
 }
 
-# ui_tk_main <账号文字> <实例摘要> <程序版本> <Java 状态> <按钮...> <说明...>
-ui_tk_main() {
-    local account=$1 instance=$2 version=$3 java_status=$4
-    shift 4
+_ui_tk_exec() {
+    local script=$1
+    shift
     local root wish fc
     root="$(_ui_tk_root)/tcltk"
     wish=$(_ui_tk_wish) || return 1
@@ -952,9 +1096,48 @@ ui_tk_main() {
             export TCL_LIBRARY="$root/usr/lib/tcl8.6"
             export TK_LIBRARY="$root/usr/lib/tk8.6"
         fi
-        exec "$wish" "$MODULE_DIR/ui_main.tcl" "$account" "$instance" "$version" "$java_status" "$@" \
-            2>>"${MAIN_LOG:-/dev/null}"
+        exec "$wish" "$script" "$@" 2>>"${MAIN_LOG:-/dev/null}"
     )
+}
+
+# ui_tk_main <账号文字> <实例摘要> <程序版本> <Java 状态> <按钮...> <说明...>
+ui_tk_main() {
+    local account=$1 instance=$2 version=$3 java_status=$4
+    shift 4
+    _ui_tk_exec "$MODULE_DIR/ui_main.tcl" "$account" "$instance" "$version" "$java_status" "$@"
+}
+
+_ui_tk_dialog() {
+    _ui_tk_exec "$MODULE_DIR/ui_dialog.tcl" "$APP_VERSION" "$@"
+}
+
+ui_tk_gui_info() { _ui_tk_dialog info "$1" "${2:-}"; }
+ui_tk_gui_error() { _ui_tk_dialog error "$1" "${2:-}"; }
+ui_tk_gui_yesno() { _ui_tk_dialog yesno "$1" "${2:-}"; }
+ui_tk_gui_input() { _ui_tk_dialog input "$1" "${2:-}" "${3:-}"; }
+ui_tk_gui_text() { _ui_tk_dialog text "$1" "${2:-}"; }
+ui_tk_gui_file_open() { _ui_tk_dialog file "$1" "${2:-$HOME}"; }
+ui_tk_gui_buttons() {
+    local title=$1 prompt=$2
+    shift 2
+    _ui_tk_dialog buttons "$title" "$prompt" "$@"
+}
+ui_tk_gui_list() {
+    local title=$1 prompt=$2
+    shift 2
+    _ui_tk_dialog list "$title" "$prompt" "-" "$@"
+}
+ui_tk_gui_list_icons() {
+    local icon_map=$1 title=$2 prompt=$3
+    shift 3
+    _ui_tk_dialog list "$title" "$prompt" "$icon_map" "$@"
+}
+ui_tk_gui_progress() { _ui_tk_dialog progress "$1"; }
+ui_tk_form() {
+    local title=$1 prompt=$2 ok=$3 cancel=$4
+    shift 4
+    prompt=${prompt//\\n/$'\n'}
+    _ui_tk_dialog form "$title" "$prompt" "$ok" "$cancel" "$@"
 }
 
 _ui_current_instance_label() {
@@ -1040,6 +1223,11 @@ ui_launcher_home() {
 }
 
 ui_main() {
+    if ui_tk_available; then
+        UI_TK_DIALOGS=1
+    else
+        UI_TK_DIALOGS=0
+    fi
     if zenity_forms_available; then
         UI_FORMS_MODE=1
     else
