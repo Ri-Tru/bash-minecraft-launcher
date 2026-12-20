@@ -63,18 +63,39 @@ proc ::try_photo {path} {
 }
 
 set bg_image [::try_photo [file join $asset_dir background.png]]
-set logo_image [::try_photo [file join $asset_dir logo_40.png]]
+set logo_image [::try_photo [file join $asset_dir app_icon_40.png]]
+if {$logo_image eq ""} { set logo_image [::try_photo [file join $asset_dir logo_40.png]] }
 if {$logo_image eq ""} { set logo_image [::try_photo [file join $asset_dir logo.png]] }
 set avatar_frame_image [::try_photo [file join $asset_dir avatar_frame.png]]
 set avatar_image [::try_photo [file join $asset_dir avatar_48.png]]
 if {$avatar_image eq ""} { set avatar_image [::try_photo [file join $asset_dir avatar.png]] }
 set launch_normal_image [::try_photo [file join $asset_dir launch_normal.png]]
 set launch_hover_image [::try_photo [file join $asset_dir launch_hover.png]]
-set icon_instances [::try_photo [file join $asset_dir instances_32.png]]
-if {$icon_instances eq ""} { set icon_instances [::try_photo [file join $asset_dir instances.png]] }
-set icon_resources [::try_photo [file join $asset_dir resources_32.png]]
+set icon_loader_default [::try_photo [file join $asset_dir loader_default_32.png]]
+set icon_loader_fabric [::try_photo [file join $asset_dir loader_fabric_32.png]]
+set icon_loader_forge [::try_photo [file join $asset_dir loader_forge_32.png]]
+set icon_loader_neoforge [::try_photo [file join $asset_dir loader_neoforge_32.png]]
+set _sub [string tolower $instance_subtitle]
+if {$instance_subtitle eq "未选择实例"} {
+    set icon_instances ""
+} elseif {[string first "neoforge" $_sub] >= 0} {
+    set icon_instances $icon_loader_neoforge
+} elseif {[string first "forge" $_sub] >= 0} {
+    set icon_instances $icon_loader_forge
+} elseif {[string first "fabric" $_sub] >= 0} {
+    set icon_instances $icon_loader_fabric
+} else {
+    set icon_instances $icon_loader_default
+}
+if {$icon_instances eq ""} {
+    set icon_instances [::try_photo [file join $asset_dir instances_32.png]]
+    if {$icon_instances eq ""} { set icon_instances [::try_photo [file join $asset_dir instances.png]] }
+}
+set icon_resources [::try_photo [file join $asset_dir chest_32.png]]
+if {$icon_resources eq ""} { set icon_resources [::try_photo [file join $asset_dir resources_32.png]] }
 if {$icon_resources eq ""} { set icon_resources [::try_photo [file join $asset_dir resources.png]] }
-set icon_settings [::try_photo [file join $asset_dir settings_32.png]]
+set icon_settings [::try_photo [file join $asset_dir torch_32.png]]
+if {$icon_settings eq ""} { set icon_settings [::try_photo [file join $asset_dir settings_32.png]] }
 if {$icon_settings eq ""} { set icon_settings [::try_photo [file join $asset_dir settings.png]] }
 set hover_item_photo [::try_photo [file join $asset_dir hover_item.png]]
 set hover_account_photo [::try_photo [file join $asset_dir hover_account.png]]
