@@ -3,7 +3,7 @@
 
 GUI_BACKEND="tui"
 GUI_LIST_WIDTH=900
-GUI_LIST_HEIGHT=540
+GUI_LIST_HEIGHT=600
 
 gui_detect() {
     local want=${1:-${MC_LAUNCHER_BACKEND:-auto}}
@@ -34,6 +34,19 @@ gui_detect() {
             return 1
             ;;
     esac
+}
+
+# 主界面使用 zenity 的 forms 组合框与 extra-button 实现“启动器首页”。
+# 如果当前 zenity 版本不支持这些选项，就退回列表式首页。
+zenity_dashboard_available() {
+    local form_help all_help
+    [[ $GUI_BACKEND == zenity ]] || return 1
+    have zenity || return 1
+    form_help=$(zenity --help-forms 2>/dev/null) || return 1
+    [[ $form_help == *--add-entry* && $form_help == *--add-combo* ]] || return 1
+    all_help=$(zenity --help-all 2>/dev/null) || return 1
+    [[ $all_help == *--extra-button* ]] || return 1
+    return 0
 }
 
 _gui_title() {
@@ -255,7 +268,7 @@ gui_list() {
     case $GUI_BACKEND in
         zenity)
             args=(--list --title="$(_gui_title "$title")" --text="$prompt"
-                --width="${GUI_LIST_WIDTH:-900}" --height="${GUI_LIST_HEIGHT:-540}"
+                --width="${GUI_LIST_WIDTH:-900}" --height="${GUI_LIST_HEIGHT:-600}"
                 --print-column=1)
             for row in "${headers[@]}"; do
                 args+=("--column=$row")
@@ -265,7 +278,7 @@ gui_list() {
             ;;
         yad)
             args=(--list --title="$(_gui_title "$title")" --text="$prompt"
-                --width="${GUI_LIST_WIDTH:-900}" --height="${GUI_LIST_HEIGHT:-540}"
+                --width="${GUI_LIST_WIDTH:-900}" --height="${GUI_LIST_HEIGHT:-600}"
                 --print-column=1)
             for row in "${headers[@]}"; do
                 args+=("--column=$row")
