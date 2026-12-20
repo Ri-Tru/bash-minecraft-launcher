@@ -358,7 +358,7 @@ lib/
 └── ui_main.tcl           本地 Tcl/Tk 主窗口（四个大按钮 + 自绘右上角 X）
 scripts/
 └── install_ui_deps.sh    下载并解包本地 Tcl/Tk 运行时（不使用 sudo）
-assets/ui/                主窗口背景、logo、头像、功能图标与悬停资源（PNG）
+assets/ui/                主窗口背景、logo、头像、功能图标、按钮与悬停资源（PNG）
 tests/
 ├── run.sh                离线单元/集成测试
 └── fixtures/             最小版本 JSON、Fabric Profile、Forge/NeoForge 元数据样例

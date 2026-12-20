@@ -50,11 +50,6 @@ set SECTION "#dce4f7"
 set SIDEBAR_LINE "#b5c1dc"
 set CHEV "#c8d3ea"
 set CLOSE_HOVER "#d64545"
-set LAUNCH_BG "#5f70d9"
-set LAUNCH_HOVER "#6b7de8"
-set LAUNCH_OUTLINE "#7d8be9"
-set LAUNCH_ICON_BG "#7f8de9"
-set LAUNCH_ICON_HOVER "#8e9cf2"
 set LAUNCH_SUB "#e2e7ff"
 . configure -bg $BG
 
@@ -70,8 +65,11 @@ proc ::try_photo {path} {
 set bg_image [::try_photo [file join $asset_dir background.png]]
 set logo_image [::try_photo [file join $asset_dir logo_40.png]]
 if {$logo_image eq ""} { set logo_image [::try_photo [file join $asset_dir logo.png]] }
+set avatar_frame_image [::try_photo [file join $asset_dir avatar_frame.png]]
 set avatar_image [::try_photo [file join $asset_dir avatar_48.png]]
 if {$avatar_image eq ""} { set avatar_image [::try_photo [file join $asset_dir avatar.png]] }
+set launch_normal_image [::try_photo [file join $asset_dir launch_normal.png]]
+set launch_hover_image [::try_photo [file join $asset_dir launch_hover.png]]
 set icon_instances [::try_photo [file join $asset_dir instances_32.png]]
 if {$icon_instances eq ""} { set icon_instances [::try_photo [file join $asset_dir instances.png]] }
 set icon_resources [::try_photo [file join $asset_dir resources_32.png]]
@@ -81,21 +79,6 @@ if {$icon_settings eq ""} { set icon_settings [::try_photo [file join $asset_dir
 set hover_item_photo [::try_photo [file join $asset_dir hover_item.png]]
 set hover_account_photo [::try_photo [file join $asset_dir hover_account.png]]
 if {$logo_image ne ""} { wm iconphoto . $logo_image }
-
-proc ::roundrect {c x1 y1 x2 y2 r args} {
-    if {$r > ($x2 - $x1) / 2} { set r [expr {($x2 - $x1) / 2}] }
-    if {$r > ($y2 - $y1) / 2} { set r [expr {($y2 - $y1) / 2}] }
-    set pts [list \
-        $x1 [expr {$y1 + $r}] \
-        [expr {$x1 + $r}] $y1 \
-        [expr {$x2 - $r}] $y1 \
-        $x2 [expr {$y1 + $r}] \
-        $x2 [expr {$y2 - $r}] \
-        [expr {$x2 - $r}] $y2 \
-        [expr {$x1 + $r}] $y2 \
-        $x1 [expr {$y2 - $r}]]
-    $c create polygon {*}$pts -smooth true -splinesteps 24 {*}$args
-}
 
 proc ::choose {label} {
     puts $label
@@ -185,7 +168,9 @@ if {$hover_item_photo ne ""} {
 # 账户
 $canvas create text 24 30 -anchor nw -text "账户" -fill $SECTION -font [list $FONT 9 bold]
 $canvas create line 24 52 246 52 -fill $SIDEBAR_LINE -width 1
-::roundrect $canvas 22 70 74 122 10 -fill "#2a3548" -outline "#7f8bb0" -width 1
+if {$avatar_frame_image ne ""} {
+    $canvas create image 22 70 -anchor nw -image $avatar_frame_image
+}
 if {$avatar_image ne ""} { $canvas create image 24 72 -anchor nw -image $avatar_image }
 $canvas create text 88 74 -anchor nw -text $account_name -fill $FG -font [list $FONT 11 bold]
 $canvas create text 88 97 -anchor nw -text $account_type -fill $MUTED -font [list $FONT 9]
@@ -218,20 +203,25 @@ if {$app_version ne ""} {
 }
 
 # 启动按钮
-set launch_bg [::roundrect $canvas 736 494 1054 580 18 -fill $LAUNCH_BG -outline $LAUNCH_OUTLINE -width 1]
-set launch_icon_bg [::roundrect $canvas 982 512 1038 562 12 -fill $LAUNCH_ICON_BG -outline ""]
+if {$launch_normal_image ne "" && $launch_hover_image ne ""} {
+    set ::launch_img_item [$canvas create image 736 494 -anchor nw -image $launch_normal_image]
+    set ::launch_has_image 1
+} else {
+    set ::launch_img_item [$canvas create rectangle 736 494 1054 580 -fill "#5f70d9" -outline "#7d8be9"]
+    $canvas create rectangle 982 512 1038 562 -fill "#7f8de9" -outline ""
+    $canvas create polygon {1004 528 1020 537 1004 546} -fill "#ffffff" -outline ""
+    set ::launch_has_image 0
+}
 $canvas create text 760 520 -anchor w -text "启动游戏" -fill "#ffffff" -font [list $FONT 15 bold]
 $canvas create text 760 549 -anchor w -text $instance_subtitle -fill $LAUNCH_SUB -font [list $FONT 9]
-$canvas create polygon {1004 528 1020 537 1004 546} -fill "#ffffff" -outline ""
 lappend ::hitboxes [list 736 494 1054 580 launch "启动游戏"]
 
 proc ::launch_hover {on} {
+    if {!$::launch_has_image} { return }
     if {$on} {
-        $::c itemconfigure $::launch_bg -fill $::LAUNCH_HOVER
-        $::c itemconfigure $::launch_icon_bg -fill $::LAUNCH_ICON_HOVER
+        $::c itemconfigure $::launch_img_item -image $::launch_hover_image
     } else {
-        $::c itemconfigure $::launch_bg -fill $::LAUNCH_BG
-        $::c itemconfigure $::launch_icon_bg -fill $::LAUNCH_ICON_BG
+        $::c itemconfigure $::launch_img_item -image $::launch_normal_image
     }
 }
 
