@@ -915,7 +915,7 @@ ui_tk_available() {
     _ui_tk_wish >/dev/null 2>&1
 }
 
-# ui_tk_main <账号文字> <当前版本> <内存> <按钮...>
+# ui_tk_main <账号文字> <当前版本> <内存> <按钮...> <说明...>
 ui_tk_main() {
     local account=$1 current=$2 memory=$3
     shift 3
@@ -938,12 +938,18 @@ ui_tk_main() {
 ui_launcher_home() {
     local choice account_line
     local -a main_buttons=(账号管理 游戏实例管理 资源管理 设置)
+    local -a main_descriptions=(
+        "切换账号、微软登录或退出"
+        "启动游戏、安装加载器与查看日志"
+        "安装与管理 Mod 等资源"
+        "内存、Java、游戏目录与客户端 ID"
+    )
 
     while :; do
         account_line=$(ms_account_display_name)
         if ui_tk_available; then
             if ! choice=$(ui_tk_main "$account_line" "${CFG_SELECTED_VERSION:-未选择}" \
-                "$CFG_MEMORY" "${main_buttons[@]}"); then
+                "$CFG_MEMORY" "${main_buttons[@]}" "${main_descriptions[@]}"); then
                 return 0
             fi
         else
