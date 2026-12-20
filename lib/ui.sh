@@ -1091,6 +1091,10 @@ _ui_tk_exec() {
     fi
     (
         if [[ -n $fc ]]; then export FONTCONFIG_FILE="$fc"; fi
+        if [[ -n ${CACHE_DIR:-} ]]; then
+            mkdir -p -- "$CACHE_DIR" 2>/dev/null || true
+            export UI_WINDOW_STATE_FILE="$CACHE_DIR/ui-window.pos"
+        fi
         if [[ $wish == "$root/usr/bin/wish8.6" ]]; then
             export LD_LIBRARY_PATH="$root/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
             export TCL_LIBRARY="$root/usr/lib/tcl8.6"

@@ -4,6 +4,9 @@
 
 encoding system utf-8
 
+set ui_script_dir [file dirname [file normalize [info script]]]
+source [file join $ui_script_dir ui_window_state.tcl]
+
 set FONT "Noto Sans CJK SC"
 if {[lsearch -exact [font families] $FONT] < 0} {
     if {[lsearch -exact [font families] "Unifont"] >= 0} {
@@ -24,6 +27,12 @@ set dargs [lrange $argv 2 end]
 set cancel_code 1
 set hover_key ""
 set btn_count 0
+
+# 完整页面保存位置作为后续窗口的锚点；紧凑对话框只继承，不覆盖锚点。
+set ::save_window_on_exit 0
+if {$mode eq "list" || $mode eq "buttons" || $mode eq "form" || $mode eq "text"} {
+    set ::save_window_on_exit 1
+}
 
 set TITLE_BG "#5b6ac7"
 set TITLE_BORDER "#4553a6"
@@ -143,16 +152,21 @@ proc ::new_window {show_close} {
 proc ::show_window {width {focus_widget ""}} {
     update idletasks
     set h [winfo reqheight .root]
+    set anchor [::initial_window_position $width $h]
     wm geometry . ${width}x${h}
     wm deiconify .
     raise .
     update idletasks
-    set sw [winfo screenwidth .]
-    set sh [winfo screenheight .]
-    set x [expr {($sw - $width) / 2}]
-    set y [expr {($sh - $h) / 2}]
-    if {$x < 0} { set x 0 }
-    if {$y < 0} { set y 0 }
+    if {[llength $anchor] == 2} {
+        lassign $anchor x y
+    } else {
+        set sw [winfo screenwidth .]
+        set sh [winfo screenheight .]
+        set x [expr {($sw - $width) / 2}]
+        set y [expr {($sh - $h) / 2}]
+        if {$x < 0} { set x 0 }
+        if {$y < 0} { set y 0 }
+    }
     wm geometry . ${width}x${h}+${x}+${y}
     grab set .
     if {$focus_widget ne ""} {

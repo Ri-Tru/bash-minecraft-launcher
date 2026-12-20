@@ -4,6 +4,10 @@
 
 encoding system utf-8
 
+set ui_script_dir [file dirname [file normalize [info script]]]
+source [file join $ui_script_dir ui_window_state.tcl]
+set ::save_window_on_exit 1
+
 set FONT "Noto Sans CJK SC"
 if {[lsearch -exact [font families] $FONT] < 0} {
     if {[lsearch -exact [font families] "Unifont"] >= 0} {
@@ -317,15 +321,20 @@ update idletasks
 set W 1080
 set H [winfo reqheight .root]
 if {$H < 660} { set H 660 }
+set anchor [::initial_window_position $W $H]
 wm geometry . ${W}x${H}
 wm deiconify .
 update idletasks
-set sw [winfo screenwidth .]
-set sh [winfo screenheight .]
-set x [expr {($sw - $W) / 2}]
-set y [expr {($sh - $H) / 2}]
-if {$x < 0} { set x 0 }
-if {$y < 0} { set y 0 }
+if {[llength $anchor] == 2} {
+    lassign $anchor x y
+} else {
+    set sw [winfo screenwidth .]
+    set sh [winfo screenheight .]
+    set x [expr {($sw - $W) / 2}]
+    set y [expr {($sh - $H) / 2}]
+    if {$x < 0} { set x 0 }
+    if {$y < 0} { set y 0 }
+}
 wm geometry . ${W}x${H}+${x}+${y}
 focus -force .
 grab set .
