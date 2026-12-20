@@ -80,6 +80,11 @@ neoforge_version_prefix() {
 # 依次尝试官方源和镜像下载（短连接超时，避免官方源不可用时等待过久）。
 _nf_get() {
     local dest=$1 connect_timeout=$2 max_time=$3 url=$4
+    if have aria2c; then
+        if _aria2c_fetch "$url" "$dest" "$connect_timeout" 1; then
+            return 0
+        fi
+    fi
     if have curl; then
         curl -fsSL --connect-timeout "$connect_timeout" --max-time "$max_time" \
             -A "$USER_AGENT" -o "$dest" "$url" 2>/dev/null

@@ -348,11 +348,48 @@ offline_uuid() {
 
 USER_AGENT="$APP_ID/$APP_VERSION (bash launcher; local use)"
 
+# 使用 aria2c 下载单个文件；aria2c 不存在或下载失败时返回 1。
+_aria2c_fetch() {
+    local url=$1 dest=$2 connect_timeout=${3:-20} max_tries=${4:-3}
+    local dir base logfile rc msg
+
+    have aria2c || return 1
+    [[ $connect_timeout =~ ^[0-9]+$ ]] || connect_timeout=20
+    [[ $max_tries =~ ^[0-9]+$ ]] || max_tries=3
+    dir=$(dirname -- "$dest")
+    base=$(basename -- "$dest")
+    mkdir -p -- "$dir" || return 1
+    mkdir -p -- "$CACHE_DIR" 2>/dev/null || true
+    logfile="$CACHE_DIR/.aria2c.$$.$RANDOM.log"
+
+    aria2c --quiet=true --no-conf=true \
+        --allow-overwrite=true --auto-file-renaming=false --continue=false \
+        --file-allocation=none \
+        --dir="$dir" --out="$base" \
+        --user-agent="$USER_AGENT" \
+        --connect-timeout="$connect_timeout" --timeout=60 \
+        --max-tries="$max_tries" --retry-wait=1 \
+        --max-connection-per-server=4 --split=4 --min-split-size=8M \
+        --console-log-level=error --summary-interval=0 \
+        "$url" >"$logfile" 2>&1
+    rc=$?
+    rm -f -- "${dest}.aria2"
+    if (( rc != 0 )); then
+        msg=$(head -n 2 "$logfile" 2>/dev/null | tr '\n' ' ')
+        log "aria2c 下载失败${msg:+: $msg}"
+    fi
+    rm -f -- "$logfile"
+    return $rc
+}
+
 http_fetch() {
     local url=$1 dest=$2
     local -a curl_args wget_args
     mkdir -p "$(dirname "$dest")" || return 1
 
+    if have aria2c && _aria2c_fetch "$url" "$dest"; then
+        return 0
+    fi
     if have curl; then
         curl_args=(-fsSL --retry 2 --retry-delay 1 --connect-timeout 20 --max-time 1800
                    -A "$USER_AGENT" -o "$dest" "$url")
@@ -364,23 +401,22 @@ http_fetch() {
         wget "${wget_args[@]}" >/dev/null 2>&1
         return $?
     fi
-    log "缺少下载工具: 需要 curl 或 wget"
+    log "缺少下载工具: 需要 aria2c、curl 或 wget"
     return 1
 }
 
 http_get_string() {
-    local url=$1
-    if have curl; then
-        curl -fsSL --retry 2 --retry-delay 1 --connect-timeout 20 --max-time 90 \
-            -A "$USER_AGENT" "$url" 2>/dev/null
-        return $?
+    local url=$1 tmp rc
+    tmp="$CACHE_DIR/.http-get.$$.$RANDOM"
+    mkdir -p -- "$CACHE_DIR" 2>/dev/null || true
+    if http_fetch "$url" "$tmp"; then
+        cat -- "$tmp"
+        rc=0
+    else
+        rc=1
     fi
-    if have wget; then
-        wget -q -O - --tries=2 --timeout=60 --user-agent="$USER_AGENT" "$url" 2>/dev/null
-        return $?
-    fi
-    log "缺少下载工具: 需要 curl 或 wget"
-    return 1
+    rm -f -- "$tmp"
+    return $rc
 }
 
 # 微软登录等 JSON/表单请求需要 curl；这里不自动重试，由调用方处理 OAuth 错误。

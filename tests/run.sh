@@ -214,6 +214,68 @@ CFG_ACCOUNT_TYPE=offline
 CFG_MS_CLIENT_ID=""
 save_config || true
 
+echo "[8] aria2c 下载集成"
+FAKE_BIN="$TEST_HOME/fakebin"
+mkdir -p "$FAKE_BIN"
+cat >"$FAKE_BIN/aria2c" <<'EOF'
+#!/usr/bin/env bash
+dir="."
+out=""
+args=("$@")
+for ((i = 0; i < ${#args[@]}; i++)); do
+    case ${args[$i]} in
+        --dir=*) dir=${args[$i]#--dir=} ;;
+        --out=*) out=${args[$i]#--out=} ;;
+    esac
+done
+printf '%s\n' "${args[*]}" >>"${FAKE_ARIA2_LOG:-/dev/null}"
+if [[ ${FAKE_ARIA2_FAIL:-0} == 1 ]]; then
+    exit 1
+fi
+mkdir -p -- "$dir"
+printf 'aria2-content' >"$dir/$out"
+EOF
+cat >"$FAKE_BIN/curl" <<'EOF'
+#!/usr/bin/env bash
+out=""
+while (($#)); do
+    case $1 in
+        -o) out=$2; shift 2 ;;
+        *) shift ;;
+    esac
+done
+printf 'curl-content' >"$out"
+printf 'curl\n' >>"${FAKE_CURL_LOG:-/dev/null}"
+EOF
+chmod +x "$FAKE_BIN/aria2c" "$FAKE_BIN/curl"
+OLD_PATH=$PATH
+PATH="$FAKE_BIN:$PATH"
+export FAKE_ARIA2_LOG="$TEST_HOME/aria2c.log" FAKE_CURL_LOG="$TEST_HOME/curl.log"
+: >"$FAKE_ARIA2_LOG"
+: >"$FAKE_CURL_LOG"
+if http_fetch "https://example.invalid/aria-test.bin" "$TEST_HOME/aria2/test.bin"; then
+    ok "aria2c 被用于文件下载"
+else
+    bad "aria2c 被用于文件下载"
+fi
+check_eq "aria2c 下载内容" "$(cat -- "$TEST_HOME/aria2/test.bin" 2>/dev/null)" "aria2-content"
+check_contains "aria2c 参数包含 allow-overwrite" "$(cat -- "$FAKE_ARIA2_LOG")" "--allow-overwrite=true"
+check_contains "aria2c 参数包含目标目录" "$(cat -- "$FAKE_ARIA2_LOG")" "--dir=$TEST_HOME/aria2"
+check_eq "aria2c 下载后转成字符串" "$(http_get_string "https://example.invalid/aria-get")" "aria2-content"
+if FAKE_ARIA2_FAIL=1 http_fetch "https://example.invalid/aria-fallback.bin" "$TEST_HOME/aria2/fallback.bin"; then
+    ok "aria2c 失败后回退"
+else
+    bad "aria2c 失败后回退"
+fi
+check_eq "回退下载器内容" "$(cat -- "$TEST_HOME/aria2/fallback.bin" 2>/dev/null)" "curl-content"
+if [[ -s $FAKE_CURL_LOG ]]; then
+    ok "回退调用 curl"
+else
+    bad "回退调用 curl"
+fi
+PATH=$OLD_PATH
+unset FAKE_ARIA2_LOG FAKE_CURL_LOG FAKE_ARIA2_FAIL
+
 # 所有测试完成后清理测试数据目录（保留 .tmp 由 .gitignore 忽略）
 # rm -rf -- "$TEST_HOME"
 

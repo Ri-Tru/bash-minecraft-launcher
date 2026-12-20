@@ -85,7 +85,7 @@ $APP_NAME $APP_VERSION
   LAUNCHER_DEBUG=1            将日志同时输出到 stderr
 
 运行依赖:
-  bash >= 4.3、curl 或 wget、Java（启动游戏和运行 Forge/NeoForge 安装器时需要）
+  bash >= 4.3、aria2c、curl 或 wget（任选其一）、Java（启动游戏和运行 Forge/NeoForge 安装器时需要）
   图形界面需要 zenity、yad 或 kdialog 之一
   旧版原生库解压、Forge/NeoForge 安装需要 unzip 或 jar
   微软账号登录需要 curl，并在设置中填写自己的 Azure 公共客户端 ID
@@ -516,8 +516,8 @@ main() {
     if ! have awk || ! have sed || ! have grep; then
         die "缺少基础工具（awk/sed/grep）"
     fi
-    if ! have curl && ! have wget; then
-        die "缺少下载工具：请安装 curl 或 wget"
+    if ! have aria2c && ! have curl && ! have wget; then
+        die "缺少下载工具：请安装 aria2c、curl 或 wget"
     fi
 
     runtime_init

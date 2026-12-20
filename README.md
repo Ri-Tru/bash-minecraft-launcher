@@ -15,6 +15,7 @@
 - **图形界面**：启动台、版本列表、单页设置、Mod 搜索、安装进度、日志查看
 - **游戏下载**：读取 Mojang 官方版本清单，下载客户端、依赖库、资源索引与全部资源对象
 - **完整性校验**：客户端/依赖库/资源按 SHA1 校验，失败自动重试；已存在的有效文件会跳过
+- **aria2c 下载加速**：检测到系统安装 `aria2c` 时，文件下载优先交给 aria2c；aria2c 不可用或下载失败时自动回退到 curl/wget
 - **启动游戏**：支持版本继承（Fabric/Forge/NeoForge Profile）、library rules、旧版 natives 解压、旧版 `minecraftArguments`
 - **三种 Mod 加载器**：Fabric、Forge、NeoForge 都可从主界面直接安装；未安装原版时先自动下载原版
 - **微软账号**：Microsoft OAuth 设备码登录 -> Xbox Live -> XSTS -> Minecraft Services -> 正版档案；令牌按需刷新，启动时使用 `msa` 账号参数
@@ -36,7 +37,7 @@
 | 依赖 | 是否必需 | 说明 |
 | --- | --- | --- |
 | Bash ≥ 4.3 | 必需 | 使用了关联数组、`wait -n` 等特性 |
-| curl 或 wget | 必需 | 文件下载二者任选其一；微软账号登录、OAuth/JSON API 请求必须使用 curl |
+| aria2c、curl 或 wget | 至少一个 | 文件下载优先使用 aria2c，失败回退 curl/wget；微软账号登录和 OAuth/JSON API 请求必须使用 curl |
 | Java | 启动与加载器安装必需 | 运行游戏以及 Forge/NeoForge 无界面安装器；需要满足基础版本的 Java 要求 |
 | zenity / yad / kdialog | 图形界面必需 | 启动器会自动检测。主界面是通用列表，所有后端都可用；单页设置和首次设置使用 zenity 4.x 的 `--forms`，旧版 zenity、yad、kdialog 和 TUI 会改为逐项输入 |
 | unzip、jar | 部分功能需要 | 旧版 natives 解压、本地 Mod 元数据检查需要 unzip 或 jar；NeoForge 官方 Maven 不可用时的安装器镜像回退需要两者 |
@@ -269,6 +270,7 @@ CLI 命令默认使用终端进度输出；如果加 `--backend zenity` 等参�
 以下为开发时的实际端到端验证（x86_64 Linux，Bash 5.3，OpenJDK 27）：
 
 - 从 Mojang 官方清单下载并安装 `26.4.1`：客户端、依赖库、资源索引、5404 个资源对象全部校验通过
+- 本机安装 aria2c 1.37.0 时，`http_fetch`、`http_get_string` 与 `download_pool` 实际通过 aria2c 下载 `https://example.com/` 和本地 HTTP 测试文件，并通过 SHA1 校验；离线测试用假 aria2c/curl 覆盖优先调用和失败回退
 - 安装 Minecraft `26.4.1` 的最新稳定版 Fabric Loader `0.20.1`；Fabric Profile 与依赖库下载成功
 - 从 Modrinth 安装 Iris Shaders `1.12.5+26.4.1`：自动解析并安装必需依赖 Sodium `0.9.4+mc26.4`，`mods/.installed.tsv` 记录完整
 - 安装并升级 Fabric API（`0.169.5+26.4.1` → `0.170.0+26.4.1`）：旧版本 JAR 自动移除，清单更新
@@ -279,7 +281,7 @@ CLI 命令默认使用终端进度输出；如果加 `--backend zenity` 等参�
 - 在 Xvfb 中验证：主界面同一列表展示已安装版本、Forge/NeoForge 与微软账号等全部入口；单页设置新增微软客户端 ID 并可保存；版本列表、首次设置单表单、进度窗口
 - 验证了“搜索 Mod → 选中 → 自动安装最新兼容版本（含依赖）→ 自动返回启动台”的新流程，全程没有版本选择框和成功弹窗
 - 用一个假 Java 和最小版本验证了“主界面 → 版本启动项 → 成功后启动器自动退出”的调用链，假 Java 收到的用户名、版本和 classpath 参数正确
-- `tests/run.sh` 的 101 项离线测试覆盖 JSON 解析、Unicode 转义、URL 编码、UUID 算法、路径安全、library rules、版本继承、启动命令生成、Forge/NeoForge 版本选择、加载器识别、微软账号存储/凭据/日志脱敏等
+- `tests/run.sh` 的 109 项离线测试覆盖 JSON 解析、Unicode 转义、URL 编码、UUID 算法、路径安全、library rules、版本继承、启动命令生成、Forge/NeoForge 版本选择、加载器识别、微软账号存储/凭据/日志脱敏、aria2c 优先调用与失败回退等
 
 对 x86_64 Linux 之外的平台，代码里有 `osx` / `windows` 的规则映射，但未做完整验证。
 
@@ -344,7 +346,8 @@ docs/screenshots/         界面截图
 - Forge 和 NeoForge 使用官方无界面安装器完成客户端安装，生成标准的继承版本 JSON 后复用同一套依赖收集与启动逻辑；NeoForge 在官方 Maven 不可达时使用镜像并修补安装器下载地址。
 - 微软账号使用 OAuth 设备码流程；refresh token 与 Minecraft 访问令牌保存在权限 600 的文件中，启动命令日志会对令牌脱敏。
 - JSON 解析器把 JSON 展平成 `路径<TAB>类型<TAB>值`，由 Bash 加载到关联数组；数组下标是 JSON Pointer。这样可以在纯 Bash 中完成版本继承、rules 判断和 Modrinth 数据读取，而不需要 `jq` 或 Python。
-- 下载使用 Bash 作业控制 + `wait -n` 实现并发池；每个 worker 下载到临时文件，校验 SHA1 后再原子 `mv` 到目标位置。进度协议只有两种行：`# 文本` 和 `0-100` 的百分比，便于 zenity/yad 进度窗口使用。
+- 下载使用 Bash 作业控制 + `wait -n` 实现并发池；每个 worker 下载到临时文件，校验 SHA1 后再原子 `mv` 到目标位置。常规文件型下载收口到 `http_fetch`：检测到 aria2c 时优先调用 aria2c，失败后回退到 curl/wget；NeoForge 官方/镜像探测使用带短连接超时的 `_nf_get`，同样优先 aria2c 并回退 curl/wget。进度协议只有两种行：`# 文本` 和 `0-100` 的百分比，便于 zenity/yad 进度窗口使用。
+- 调用 aria2c 时显式指定目录、文件名、重试和分段参数，并忽略 `~/.aria2/aria2.conf` 中的目录/改名/钩子等配置（`http_proxy` 等环境变量仍生效），避免与启动器自身的下载管理冲突；最终 SHA1 校验仍由启动器完成。
 - 启动命令以数组方式构建，占位符按版本 JSON 中的定义替换，不经过额外 shell 解析，因此路径中的空格不会破坏参数。
 - 游戏进程用 `nohup` 脱离启动器，工作目录设为游戏目录（与官方启动器一致）；启动器只负责确认进程在最初几秒仍存活。
 
