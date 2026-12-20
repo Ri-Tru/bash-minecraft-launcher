@@ -849,6 +849,7 @@ ui_launcher_home() {
     while :; do
         ui_build_version_choices
         rows=""
+        rows+="X 退出"$'\t'"关闭启动器（也可直接关闭窗口）"$'\n'
 
         for ((i = 0; i < ${#DASH_LABELS[@]}; i++)); do
             if [[ ${DASH_IDS[$i]} == "${CFG_SELECTED_VERSION:-}" ]]; then
@@ -879,7 +880,6 @@ ui_launcher_home() {
         rows+="微软账号"$'\t'"$account_desc"$'\n'
         rows+="设置"$'\t'"用户名、内存、Java、游戏目录、微软客户端 ID"$'\n'
         rows+="查看日志"$'\t'"任务、游戏与启动器日志"$'\n'
-        rows+="退出"$'\t'"关闭启动器"$'\n'
 
         account_line=$(ms_account_display_name)
         home_height=$(_ui_home_height)
@@ -906,6 +906,7 @@ ui_launcher_home() {
         fi
 
         case $choice in
+            "X 退出"|"✕ 退出"|退出) return 0 ;;
             下载/安装游戏) ui_download_direct ;;
             安装Fabric) ui_install_fabric ;;
             安装Forge) ui_install_forge ;;
@@ -916,7 +917,7 @@ ui_launcher_home() {
             微软账号) ui_account ;;
             设置) ui_settings ;;
             查看日志) ui_logs ;;
-            退出|"") return 0 ;;
+            "") return 0 ;;
             *) ;;
         esac
     done
