@@ -1,6 +1,6 @@
 #!/usr/bin/env wish
-# 启动器主窗口（本地 Tcl/Tk 运行时）。
-# 参数: 账号文字、当前版本、内存 MB、按钮1..4、按钮说明1..4
+# 启动器主窗口（本地 Tcl/Tk 运行时，HMCL 风格的侧边栏 + 场景背景）。
+# 参数: 账号文字、实例摘要、程序版本、按钮1..4、说明1..4
 
 encoding system utf-8
 
@@ -9,17 +9,31 @@ if {[lsearch -exact [font families] $FONT] < 0} {
     set FONT "Sans"
 }
 
-lassign $argv account_line current_version memory b1 b2 b3 b4 d1 d2 d3 d4
-if {$current_version eq ""} { set current_version "未选择" }
-if {$memory eq ""} { set memory "2048" }
+lassign $argv account_line instance_subtitle app_version b1 b2 b3 b4 d1 d2 d3 d4
+if {$instance_subtitle eq ""} { set instance_subtitle "未选择实例" }
 if {$b1 eq ""} { set b1 "账号管理" }
-if {$b2 eq ""} { set b2 "游戏实例管理" }
+if {$b2 eq ""} { set b2 "实例管理" }
 if {$b3 eq ""} { set b3 "资源管理" }
 if {$b4 eq ""} { set b4 "设置" }
-if {$d1 eq ""} { set d1 "登录、切换或退出微软账号" }
-if {$d2 eq ""} { set d2 "启动游戏、安装加载器与查看日志" }
-if {$d3 eq ""} { set d3 "安装与管理 Mod 等资源" }
-if {$d4 eq ""} { set d4 "内存、Java、游戏目录与客户端 ID" }
+if {$d1 eq ""} { set d1 "登录与切换账号" }
+if {$d2 eq ""} { set d2 "启动与管理已安装的游戏实例" }
+if {$d3 eq ""} { set d3 "Mod / 资源包 / 光影" }
+if {$d4 eq ""} { set d4 "内存 / Java / 客户端 ID" }
+
+set account_name "未登录"
+set account_type "点击管理账号"
+if {[regexp {^(.*)（离线）$} $account_line -> n]} {
+    set account_name $n
+    set account_type "离线账户"
+} elseif {[regexp {^(.*)（微软）$} $account_line -> n]} {
+    set account_name $n
+    set account_type "微软账户"
+} elseif {[regexp {^(.*)（需重新登录）$} $account_line -> n]} {
+    set account_name $n
+    set account_type "需重新登录"
+} elseif {$account_line ne ""} {
+    set account_name $account_line
+}
 
 wm withdraw .
 wm overrideredirect . 1
@@ -27,20 +41,21 @@ wm protocol . WM_DELETE_WINDOW {exit 1}
 wm title . "启动器 - Bash Minecraft Launcher"
 wm resizable . 0 0
 
-set BG "#12161c"
-set TITLE_BG "#1a212b"
-set STATUS_BG "#171f29"
-set CARD_BG "#1c2430"
-set CARD_HOVER "#263242"
-set CARD_BORDER "#2a3646"
-set CARD_HOVER_BORDER "#42618f"
-set ICON_TILE "#24344d"
-set ICON_TILE_HOVER "#2b4062"
-set FG "#eef3f9"
-set MUTED "#9ba8ba"
-set ACCENT "#6ea8fe"
-set CHEV "#5f6f88"
+set TITLE_BG "#5b6ac7"
+set TITLE_BORDER "#4553a6"
+set BG "#1b2536"
+set FG "#eef3fb"
+set MUTED "#c2cde5"
+set SECTION "#dce4f7"
+set SIDEBAR_LINE "#b5c1dc"
+set CHEV "#c8d3ea"
 set CLOSE_HOVER "#d64545"
+set LAUNCH_BG "#5f70d9"
+set LAUNCH_HOVER "#6b7de8"
+set LAUNCH_OUTLINE "#7d8be9"
+set LAUNCH_ICON_BG "#7f8de9"
+set LAUNCH_ICON_HOVER "#8e9cf2"
+set LAUNCH_SUB "#e2e7ff"
 . configure -bg $BG
 
 set script_dir [file dirname [file normalize [info script]]]
@@ -52,14 +67,21 @@ proc ::try_photo {path} {
     return $img
 }
 
-set icon_account [::try_photo [file join $asset_dir account.png]]
-set icon_instances [::try_photo [file join $asset_dir instances.png]]
-set icon_resources [::try_photo [file join $asset_dir resources.png]]
-set icon_settings [::try_photo [file join $asset_dir settings.png]]
-set logo_image [::try_photo [file join $asset_dir logo.png]]
+set bg_image [::try_photo [file join $asset_dir background.png]]
+set logo_image [::try_photo [file join $asset_dir logo_40.png]]
+if {$logo_image eq ""} { set logo_image [::try_photo [file join $asset_dir logo.png]] }
+set avatar_image [::try_photo [file join $asset_dir avatar_48.png]]
+if {$avatar_image eq ""} { set avatar_image [::try_photo [file join $asset_dir avatar.png]] }
+set icon_instances [::try_photo [file join $asset_dir instances_32.png]]
+if {$icon_instances eq ""} { set icon_instances [::try_photo [file join $asset_dir instances.png]] }
+set icon_resources [::try_photo [file join $asset_dir resources_32.png]]
+if {$icon_resources eq ""} { set icon_resources [::try_photo [file join $asset_dir resources.png]] }
+set icon_settings [::try_photo [file join $asset_dir settings_32.png]]
+if {$icon_settings eq ""} { set icon_settings [::try_photo [file join $asset_dir settings.png]] }
+set hover_item_photo [::try_photo [file join $asset_dir hover_item.png]]
+set hover_account_photo [::try_photo [file join $asset_dir hover_account.png]]
 if {$logo_image ne ""} { wm iconphoto . $logo_image }
 
-# 圆角矩形（canvas polygon + 8 个角点）
 proc ::roundrect {c x1 y1 x2 y2 r args} {
     if {$r > ($x2 - $x1) / 2} { set r [expr {($x2 - $x1) / 2}] }
     if {$r > ($y2 - $y1) / 2} { set r [expr {($y2 - $y1) / 2}] }
@@ -95,107 +117,171 @@ proc ::drag_move {x y} {
     wm geometry . +${nx}+${ny}
 }
 
-set root [frame .root -bg $BG -highlightthickness 1 -highlightbackground "#2a3340"]
+set root [frame .root -bg $BG -highlightthickness 0]
 pack $root -fill both -expand 1
 
+# 标题栏
 set titlebar [frame $root.titlebar -bg $TITLE_BG -height 54]
 pack $titlebar -fill x -side top
+set logoLabel ""
 if {$logo_image ne ""} {
     set logoLabel [label $titlebar.logo -image $logo_image -bg $TITLE_BG -bd 0 -highlightthickness 0]
-    pack $logoLabel -side left -padx {16 9} -pady 0
+    pack $logoLabel -side left -padx {14 9} -pady 0
 }
 set titleLabel [label $titlebar.title -text "Bash Minecraft Launcher" \
-    -bg $TITLE_BG -fg $FG -font [list $FONT 12 bold] -anchor w]
+    -bg $TITLE_BG -fg "#ffffff" -font [list $FONT 12 bold] -anchor w]
 pack $titleLabel -side left -fill y
+if {$app_version ne ""} {
+    set versionLabel [label $titlebar.version -text $app_version \
+        -bg $TITLE_BG -fg "#dce3ff" -font [list $FONT 9] -anchor w]
+    pack $versionLabel -side left -fill y -padx {8 0}
+}
 set closeBtn [button $titlebar.close -text "✕" -command {exit 1} \
-    -bg $TITLE_BG -fg $FG -activebackground $CLOSE_HOVER -activeforeground "#ffffff" \
+    -bg $TITLE_BG -fg "#ffffff" -activebackground $CLOSE_HOVER -activeforeground "#ffffff" \
     -relief flat -bd 0 -highlightthickness 0 -cursor hand2 \
     -font [list $FONT 13 bold] -width 3 -takefocus 0]
 pack $closeBtn -side right -fill y
-frame $root.titleline -bg "#2a3340" -height 1
+frame $root.titleline -bg $TITLE_BORDER -height 1
 pack $root.titleline -fill x -side top
 
 foreach w [list $titlebar $titleLabel] {
     bind $w <ButtonPress-1> {::start_move %X %Y}
     bind $w <B1-Motion> {::drag_move %X %Y}
 }
-if {$logo_image ne ""} {
+if {$logo_image ne "" && $logoLabel ne ""} {
     bind $logoLabel <ButtonPress-1> {::start_move %X %Y}
     bind $logoLabel <B1-Motion> {::drag_move %X %Y}
 }
-
-set content [frame $root.content -bg $BG -padx 28 -pady 22]
-pack $content -fill both -expand 1
-
-# 账号 / 当前版本状态条
-set status [canvas $content.status -width 824 -height 76 -bg $BG -highlightthickness 0 -bd 0]
-pack $status -fill x
-::roundrect $status 1 1 823 75 18 -fill $STATUS_BG -outline "#293443" -width 1
-::roundrect $status 24 22 28 54 2 -fill $ACCENT -outline ""
-$status create text 44 26 -text "账号：$account_line" -anchor w -fill $FG -font [list $FONT 11]
-$status create text 44 51 -text "当前版本：$current_version    ·    内存：${memory} MB" \
-    -anchor w -fill $MUTED -font [list $FONT 9]
-
-set heading [frame $content.heading -bg $BG]
-pack $heading -fill x -pady {18 10}
-label $heading.title -text "选择功能" -bg $BG -fg $FG -font [list $FONT 12 bold] -anchor w
-pack $heading.title -side left
-label $heading.hint -text "点击卡片直接打开" -bg $BG -fg $MUTED -font [list $FONT 9] -anchor e
-pack $heading.hint -side right
-
-set cards [frame $content.cards -bg $BG]
-pack $cards -fill both -expand 1
-set labels [list $b1 $b2 $b3 $b4]
-set descs [list $d1 $d2 $d3 $d4]
-set icons [list $icon_account $icon_instances $icon_resources $icon_settings]
-
-proc ::card_hover {i} {
-    set c $::card_widget($i)
-    $c itemconfigure $::card_bg($i) -fill $::CARD_HOVER -outline $::CARD_HOVER_BORDER
-    $c itemconfigure $::card_tile($i) -fill $::ICON_TILE_HOVER
-    $c itemconfigure $::card_chev($i) -fill $::ACCENT
-}
-proc ::card_leave {i} {
-    set c $::card_widget($i)
-    $c itemconfigure $::card_bg($i) -fill $::CARD_BG -outline $::CARD_BORDER
-    $c itemconfigure $::card_tile($i) -fill $::ICON_TILE
-    $c itemconfigure $::card_chev($i) -fill $::CHEV
+if {$app_version ne ""} {
+    bind $versionLabel <ButtonPress-1> {::start_move %X %Y}
+    bind $versionLabel <B1-Motion> {::drag_move %X %Y}
 }
 
-for {set i 0} {$i < 4} {incr i} {
-    set r [expr {$i / 2}]
-    set c [expr {$i % 2}]
-    set label [lindex $labels $i]
-    set desc [lindex $descs $i]
-    set icon [lindex $icons $i]
-    set cv [canvas $cards.card$i -width 396 -height 144 -bg $BG -highlightthickness 0 -bd 0 -cursor hand2]
-    grid $cv -row $r -column $c -sticky nsew -padx 8 -pady 8
-    set cardBg [::roundrect $cv 1 1 395 143 18 -fill $CARD_BG -outline $CARD_BORDER -width 1]
-    set cardTile [::roundrect $cv 26 40 88 102 16 -fill $ICON_TILE -outline ""]
-    if {$icon ne ""} {
-        $cv create image 57 71 -image $icon
+# 主内容：场景背景 + 侧边栏 + 启动按钮
+set canvas [canvas $root.content -width 1080 -height 606 -bg $BG -highlightthickness 0 -bd 0]
+pack $canvas -fill both -expand 1
+set ::c $canvas
+if {$bg_image ne ""} {
+    $canvas create image 0 0 -anchor nw -image $bg_image
+}
+
+set ::hitboxes {}
+set ::hover_img(account) ""
+set ::hover_img(instance) ""
+set ::hover_img(resource) ""
+set ::hover_img(settings) ""
+set ::hover_key ""
+
+# 侧边栏悬停背景
+if {$hover_account_photo ne ""} {
+    set ::hover_img(account) [$canvas create image 14 64 -anchor nw -image $hover_account_photo -state hidden]
+}
+if {$hover_item_photo ne ""} {
+    set ::hover_img(instance) [$canvas create image 14 202 -anchor nw -image $hover_item_photo -state hidden]
+    set ::hover_img(resource) [$canvas create image 14 266 -anchor nw -image $hover_item_photo -state hidden]
+    set ::hover_img(settings) [$canvas create image 14 384 -anchor nw -image $hover_item_photo -state hidden]
+}
+
+# 账户
+$canvas create text 24 30 -anchor nw -text "账户" -fill $SECTION -font [list $FONT 9 bold]
+$canvas create line 24 52 246 52 -fill $SIDEBAR_LINE -width 1
+::roundrect $canvas 22 70 74 122 10 -fill "#2a3548" -outline "#7f8bb0" -width 1
+if {$avatar_image ne ""} { $canvas create image 24 72 -anchor nw -image $avatar_image }
+$canvas create text 88 74 -anchor nw -text $account_name -fill $FG -font [list $FONT 11 bold]
+$canvas create text 88 97 -anchor nw -text $account_type -fill $MUTED -font [list $FONT 9]
+$canvas create text 242 96 -anchor e -text "›" -fill $CHEV -font [list $FONT 18]
+lappend ::hitboxes [list 14 64 256 128 account $b1]
+
+# 游戏
+$canvas create text 24 166 -anchor nw -text "游戏" -fill $SECTION -font [list $FONT 9 bold]
+$canvas create line 24 188 246 188 -fill $SIDEBAR_LINE -width 1
+if {$icon_instances ne ""} { $canvas create image 24 211 -anchor nw -image $icon_instances }
+$canvas create text 64 206 -anchor nw -text $b2 -fill $FG -font [list $FONT 11]
+$canvas create text 64 229 -anchor nw -text $instance_subtitle -fill $MUTED -font [list $FONT 9]
+lappend ::hitboxes [list 14 202 256 252 instance $b2]
+
+if {$icon_resources ne ""} { $canvas create image 24 275 -anchor nw -image $icon_resources }
+$canvas create text 64 270 -anchor nw -text $b3 -fill $FG -font [list $FONT 11]
+$canvas create text 64 293 -anchor nw -text $d3 -fill $MUTED -font [list $FONT 9]
+lappend ::hitboxes [list 14 266 256 316 resource $b3]
+
+# 通用
+$canvas create text 24 348 -anchor nw -text "通用" -fill $SECTION -font [list $FONT 9 bold]
+$canvas create line 24 370 246 370 -fill $SIDEBAR_LINE -width 1
+if {$icon_settings ne ""} { $canvas create image 24 393 -anchor nw -image $icon_settings }
+$canvas create text 64 388 -anchor nw -text $b4 -fill $FG -font [list $FONT 11]
+$canvas create text 64 411 -anchor nw -text $d4 -fill $MUTED -font [list $FONT 9]
+lappend ::hitboxes [list 14 384 256 434 settings $b4]
+
+if {$app_version ne ""} {
+    $canvas create text 24 586 -anchor sw -text "v$app_version" -fill "#c6d0e8" -font [list $FONT 9]
+}
+
+# 启动按钮
+set launch_bg [::roundrect $canvas 736 494 1054 580 18 -fill $LAUNCH_BG -outline $LAUNCH_OUTLINE -width 1]
+set launch_icon_bg [::roundrect $canvas 982 512 1038 562 12 -fill $LAUNCH_ICON_BG -outline ""]
+$canvas create text 760 520 -anchor w -text "启动游戏" -fill "#ffffff" -font [list $FONT 15 bold]
+$canvas create text 760 549 -anchor w -text $instance_subtitle -fill $LAUNCH_SUB -font [list $FONT 9]
+$canvas create polygon {1004 528 1020 537 1004 546} -fill "#ffffff" -outline ""
+lappend ::hitboxes [list 736 494 1054 580 launch "启动游戏"]
+
+proc ::launch_hover {on} {
+    if {$on} {
+        $::c itemconfigure $::launch_bg -fill $::LAUNCH_HOVER
+        $::c itemconfigure $::launch_icon_bg -fill $::LAUNCH_ICON_HOVER
+    } else {
+        $::c itemconfigure $::launch_bg -fill $::LAUNCH_BG
+        $::c itemconfigure $::launch_icon_bg -fill $::LAUNCH_ICON_BG
     }
-    $cv create text 108 48 -text $label -anchor w -fill $FG -font [list $FONT 13 bold]
-    $cv create text 108 80 -text $desc -anchor w -fill $MUTED -font [list $FONT 9] -width 246
-    set cardChev [$cv create text 371 72 -text "›" -anchor e -fill $CHEV -font [list $FONT 19]]
-    set ::card_widget($i) $cv
-    set ::card_bg($i) $cardBg
-    set ::card_tile($i) $cardTile
-    set ::card_chev($i) $cardChev
-    bind $cv <Enter> [list ::card_hover $i]
-    bind $cv <Leave> [list ::card_leave $i]
-    bind $cv <Button-1> [list ::choose $label]
 }
-grid columnconfigure $cards 0 -weight 1
-grid columnconfigure $cards 1 -weight 1
 
+proc ::motion {x y} {
+    set key ""
+    foreach h $::hitboxes {
+        lassign $h x1 y1 x2 y2 k label
+        if {$x >= $x1 && $x <= $x2 && $y >= $y1 && $y <= $y2} {
+            set key $k
+            break
+        }
+    }
+    if {$key eq $::hover_key} { return }
+    if {$::hover_key ne ""} {
+        if {[info exists ::hover_img($::hover_key)] && $::hover_img($::hover_key) ne ""} {
+            $::c itemconfigure $::hover_img($::hover_key) -state hidden
+        }
+        if {$::hover_key eq "launch"} { ::launch_hover 0 }
+    }
+    set ::hover_key $key
+    if {$key ne ""} {
+        if {[info exists ::hover_img($key)] && $::hover_img($key) ne ""} {
+            $::c itemconfigure $::hover_img($key) -state normal
+        }
+        if {$key eq "launch"} { ::launch_hover 1 }
+        $::c configure -cursor hand2
+    } else {
+        $::c configure -cursor ""
+    }
+}
+
+proc ::click {x y} {
+    foreach h $::hitboxes {
+        lassign $h x1 y1 x2 y2 key label
+        if {$x >= $x1 && $x <= $x2 && $y >= $y1 && $y <= $y2} {
+            ::choose $label
+        }
+    }
+}
+
+bind $canvas <Motion> {::motion %x %y}
+bind $canvas <Leave> {::motion -1 -1}
+bind $canvas <Button-1> {::click %x %y}
 bind . <Escape> {exit 1}
 
-# 根据控件请求尺寸确定窗口高度，宽度固定为 880，然后居中。
+# 根据内容尺寸居中窗口。
 update idletasks
-set W 880
+set W 1080
 set H [winfo reqheight .root]
-if {$H < 520} { set H 520 }
+if {$H < 660} { set H 660 }
 wm geometry . ${W}x${H}
 wm deiconify .
 update idletasks

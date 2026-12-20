@@ -915,9 +915,9 @@ ui_tk_available() {
     _ui_tk_wish >/dev/null 2>&1
 }
 
-# ui_tk_main <账号文字> <当前版本> <内存> <按钮...> <说明...>
+# ui_tk_main <账号文字> <实例摘要> <程序版本> <按钮...> <说明...>
 ui_tk_main() {
-    local account=$1 current=$2 memory=$3
+    local account=$1 instance=$2 version=$3
     shift 3
     local root wish
     root="$(_ui_tk_root)/tcltk"
@@ -926,30 +926,52 @@ ui_tk_main() {
         LD_LIBRARY_PATH="$root/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
         TCL_LIBRARY="$root/usr/lib/tcl8.6" \
         TK_LIBRARY="$root/usr/lib/tk8.6" \
-        "$wish" "$MODULE_DIR/ui_main.tcl" "$account" "$current" "$memory" "$@" \
+        "$wish" "$MODULE_DIR/ui_main.tcl" "$account" "$instance" "$version" "$@" \
             2>>"${MAIN_LOG:-/dev/null}"
     else
-        "$wish" "$MODULE_DIR/ui_main.tcl" "$account" "$current" "$memory" "$@" \
+        "$wish" "$MODULE_DIR/ui_main.tcl" "$account" "$instance" "$version" "$@" \
             2>>"${MAIN_LOG:-/dev/null}"
+    fi
+}
+
+_ui_current_instance_label() {
+    local id=${CFG_SELECTED_VERSION:-} base loader label
+    if [[ -z $id ]] || ! ui_version_installed "$id"; then
+        printf '未选择实例'
+        return 0
+    fi
+    base=$(version_base "$id" 2>/dev/null || true)
+    loader=$(version_loader "$id" 2>/dev/null || true)
+    case $loader in
+        fabric)   label=Fabric ;;
+        forge)    label=Forge ;;
+        neoforge) label=NeoForge ;;
+        *)        label=原版 ;;
+    esac
+    if [[ -n $base ]]; then
+        printf 'MC %s · %s' "$base" "$label"
+    else
+        printf '%s' "$id"
     fi
 }
 
 # 主界面：四个直接按钮。优先使用本地 Tcl/Tk 窗口（可自绘右上角 X），否则回退到 zenity/yad 按钮。
 ui_launcher_home() {
-    local choice account_line
-    local -a main_buttons=(账号管理 游戏实例管理 资源管理 设置)
+    local choice account_line instance_subtitle
+    local -a main_buttons=(账号管理 实例管理 资源管理 设置)
     local -a main_descriptions=(
-        "切换账号、微软登录或退出"
-        "启动游戏、安装加载器与查看日志"
-        "安装与管理 Mod 等资源"
-        "内存、Java、游戏目录与客户端 ID"
+        "登录与切换账号"
+        "启动与管理已安装的游戏实例"
+        "Mod / 资源包 / 光影"
+        "内存 / Java / 客户端 ID"
     )
 
     while :; do
         account_line=$(ms_account_display_name)
+        instance_subtitle=$(_ui_current_instance_label)
         if ui_tk_available; then
-            if ! choice=$(ui_tk_main "$account_line" "${CFG_SELECTED_VERSION:-未选择}" \
-                "$CFG_MEMORY" "${main_buttons[@]}" "${main_descriptions[@]}"); then
+            if ! choice=$(ui_tk_main "$account_line" "$instance_subtitle" "$APP_VERSION" \
+                "${main_buttons[@]}" "${main_descriptions[@]}"); then
                 return 0
             fi
         else
@@ -962,7 +984,16 @@ ui_launcher_home() {
 
         case $choice in
             账号管理) ui_account ;;
-            游戏实例管理) ui_game_instances ;;
+            启动游戏)
+                if [[ -n ${CFG_SELECTED_VERSION:-} ]] && ui_version_installed "$CFG_SELECTED_VERSION"; then
+                    if ui_launch_version "$CFG_SELECTED_VERSION"; then
+                        return 0
+                    fi
+                else
+                    ui_game_instances
+                fi
+                ;;
+            实例管理|游戏实例管理) ui_game_instances ;;
             资源管理) ui_resources ;;
             设置) ui_settings ;;
             *) ;;
