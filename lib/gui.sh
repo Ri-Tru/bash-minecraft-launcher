@@ -4,6 +4,7 @@
 GUI_BACKEND="tui"
 GUI_LIST_WIDTH=900
 GUI_LIST_HEIGHT=680
+GUI_BUTTON_WIDTH=780
 
 gui_detect() {
     local want=${1:-${MC_LAUNCHER_BACKEND:-auto}}
@@ -324,6 +325,52 @@ gui_list() {
             row=${raw[$((_TUI_REPLY - 1))]}
             IFS=$'\t' read -r -a cells <<<"$row"
             printf '%s\n' "${cells[0]:--}"
+            return 0
+            ;;
+    esac
+}
+
+# 用法: gui_buttons <标题> <提示> <按钮1> <按钮2> ...
+# 显示可直接点击的按钮对话框，返回被点击按钮的文字；关闭窗口或取消返回 1。
+gui_buttons() {
+    local title=$1 prompt=$2
+    shift 2
+    prompt=${prompt//\\n/$'\n'}
+    local -a labels=("$@")
+    local n=${#labels[@]} b rc out i
+    (( n > 0 )) || return 1
+
+    case $GUI_BACKEND in
+        zenity)
+            local -a args=(--question --title="$(_gui_title "$title")" --text="$prompt"
+                --icon=applications-games --width="${GUI_BUTTON_WIDTH:-780}" --switch)
+            for b in "${labels[@]}"; do
+                args+=("--extra-button=$b")
+            done
+            out=$(zenity "${args[@]}" 2>/dev/null)
+            [[ -n $out ]] || return 1
+            printf '%s' "$out"
+            return 0
+            ;;
+        yad)
+            local -a args=(--question --title="$(_gui_title "$title")" --text="$prompt"
+                --width="${GUI_BUTTON_WIDTH:-780}")
+            i=1
+            for b in "${labels[@]}"; do
+                args+=("--button=$b:$i")
+                (( i++ ))
+            done
+            yad "${args[@]}" >/dev/null 2>&1
+            rc=$?
+            if (( rc >= 1 && rc <= n )); then
+                printf '%s' "${labels[$((rc - 1))]}"
+                return 0
+            fi
+            return 1
+            ;;
+        *)
+            out=$(printf '%s\n' "${labels[@]}" | gui_list "$title" "$prompt" "操作") || return 1
+            printf '%s' "$out"
             return 0
             ;;
     esac

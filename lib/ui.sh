@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # ui.sh - 启动器界面
 #
-# 参考 HMCL / PCL 的布局：主界面直接列出已安装版本和全部功能入口，
-# 不再设置“更多功能”之类的二级菜单；只有选择版本、搜索 Mod、编辑设置等
-# 必须输入或选择时才会打开对话框。
+# 主界面使用四个直接按钮：账号管理、游戏实例管理、资源管理、设置。
+# 选择版本、搜索 Mod、编辑设置等需要输入或选择的操作放在各自的子界面里。
 
 UI_FORMS_MODE=0
+UI_EXIT_LAUNCHER=0
 UI_FIELDS=()
 DASH_LABELS=()
 DASH_IDS=()
@@ -224,6 +224,7 @@ ui_launch_version() {
     fi
 
     if run_task "启动 Minecraft $id" task_launch "$id"; then
+        UI_EXIT_LAUNCHER=1
         return 0
     fi
     ui_task_error "启动失败" "Minecraft $id 没有成功启动。\n\n请检查 Java 版本、显卡驱动和下方日志。"
@@ -351,25 +352,16 @@ ui_account() {
         return 0
     fi
 
-    if ! have curl; then
-        gui_error "微软账号登录" "微软账号登录需要 curl，请先安装 curl。"
+    client_id=$(ms_client_id)
+    if ! valid_uuid "$client_id"; then
+        gui_info "账号管理" \
+            "尚未配置微软客户端 ID。\n\n请在“设置”中填写你自己的 Azure 公共客户端 ID：\n1. 在 Microsoft Entra ID 注册公共客户端应用，\n并允许公共客户端设备代码流；\n2. 将应用(客户端) ID 提交 Mojang App ID 审核：\nhttps://aka.ms/mce-reviewappid\n3. 审核通过后，把该 ID 填入启动器“设置”。\n\n本项目不内置客户端 ID；未填写时无法开始微软账号登录。"
         return 0
     fi
 
-    client_id=$(ms_client_id)
-    if ! valid_uuid "$client_id"; then
-        client_id=$(gui_input "微软账号登录" \
-            "请输入在 Microsoft Entra ID 注册的公共客户端 ID（应用 ID，UUID 格式）。\n应用需允许公共客户端设备代码流。" "") || return 0
-        client_id=${client_id//[[:space:]]/}
-        if ! valid_uuid "$client_id"; then
-            gui_error "客户端 ID 无效" "客户端 ID 必须是 UUID 格式。"
-            return 0
-        fi
-        CFG_MS_CLIENT_ID=$client_id
-        save_config || {
-            gui_error "保存失败" "无法保存微软客户端 ID。"
-            return 0
-        }
+    if ! have curl; then
+        gui_error "微软账号登录" "微软账号登录需要 curl，请先安装 curl。"
+        return 0
     fi
 
     if ! ms_request_device_code "$client_id"; then
@@ -825,32 +817,13 @@ ui_logs() {
 # 主界面
 # ---------------------------------------------------------------------------
 
-# 已安装版本和全部功能入口都放在同一个列表里，不再有“更多功能”二级菜单。
-_ui_home_height() {
-    local total=$(( 11 + ${#DASH_LABELS[@]} ))
-    local h=$(( 264 + total * 32 )) maxh=820 dims sy
-    (( h < 600 )) && h=600
-    if have xdpyinfo; then
-        dims=$(xdpyinfo 2>/dev/null | awk '/dimensions:/ {print $2; exit}')
-        sy=${dims#*x}
-        if [[ $sy =~ ^[0-9]+$ ]] && (( sy > 0 )); then
-            maxh=$(( sy - 80 ))
-            (( maxh < 480 )) && maxh=480
-        fi
-    fi
-    (( h > maxh )) && h=$maxh
-    printf '%s' "$h"
-}
-
-ui_launcher_home() {
-    local rows choice i id label account_line account_desc
-    local home_height old_height
+# 游戏实例管理：启动已安装版本，下载/补全版本，安装加载器，查看日志。
+ui_game_instances() {
+    local rows choice i id label
 
     while :; do
         ui_build_version_choices
         rows=""
-        rows+="X 退出"$'\t'"关闭启动器（也可直接关闭窗口）"$'\n'
-
         for ((i = 0; i < ${#DASH_LABELS[@]}; i++)); do
             if [[ ${DASH_IDS[$i]} == "${CFG_SELECTED_VERSION:-}" ]]; then
                 rows+="启动游戏：${DASH_LABELS[$i]}"$'\t'"当前版本 · 点击启动"$'\n'
@@ -867,38 +840,18 @@ ui_launcher_home() {
         rows+="安装Fabric"$'\t'"自动使用最新稳定版 Loader"$'\n'
         rows+="安装Forge"$'\t'"自动使用最新推荐版 Forge"$'\n'
         rows+="安装NeoForge"$'\t'"自动使用最新 NeoForge（可能为 beta）"$'\n'
-        rows+="安装Mod"$'\t'"在 Modrinth 搜索并安装（自动依赖）"$'\n'
-        rows+="本地安装Mod"$'\t'"选择对应加载器的 Mod .jar 文件"$'\n'
-        rows+="管理Mod"$'\t'"查看或删除已安装的 Mod"$'\n'
-        if ms_account_valid; then
-            account_desc="已登录：$MS_ACC_NAME（点击退出）"
-        elif [[ ${CFG_ACCOUNT_TYPE:-offline} == microsoft ]]; then
-            account_desc="登录已失效，点击重新登录"
-        else
-            account_desc="使用微软账号登录"
-        fi
-        rows+="微软账号"$'\t'"$account_desc"$'\n'
-        rows+="设置"$'\t'"用户名、内存、Java、游戏目录、微软客户端 ID"$'\n'
         rows+="查看日志"$'\t'"任务、游戏与启动器日志"$'\n'
+        rows+="返回主界面"$'\t'"回到主功能菜单"$'\n'
 
-        account_line=$(ms_account_display_name)
-        home_height=$(_ui_home_height)
-        old_height=$GUI_LIST_HEIGHT
-        GUI_LIST_HEIGHT=$home_height
-        choice=$(printf '%s' "$rows" | gui_list "启动器" \
-            "账号：$account_line    内存：$CFG_MEMORY MB\n选择要启动的版本，或直接选择功能入口：" \
-            "操作" "说明") || {
-            GUI_LIST_HEIGHT=$old_height
-            return 0
-        }
-        GUI_LIST_HEIGHT=$old_height
+        choice=$(printf '%s' "$rows" | gui_list "游戏实例管理" \
+            "当前版本：${CFG_SELECTED_VERSION:-未选择}\n双击列表项可直接打开/启动；也可选中后点“确定”。" \
+            "操作" "说明") || return 0
 
         if [[ $choice == 启动游戏：* ]]; then
             label=${choice#启动游戏：}
             id=${DASH_MAP[$label]:-}
             if [[ -n $id ]]; then
                 if ui_launch_version "$id"; then
-                    # 启动成功后退出启动器，避免重新打开的首页抢走游戏窗口焦点。
                     return 0
                 fi
             fi
@@ -906,20 +859,59 @@ ui_launcher_home() {
         fi
 
         case $choice in
-            "X 退出"|"✕ 退出"|退出) return 0 ;;
             下载/安装游戏) ui_download_direct ;;
             安装Fabric) ui_install_fabric ;;
             安装Forge) ui_install_forge ;;
             安装NeoForge) ui_install_neoforge ;;
-            安装Mod) ui_mods_install_direct ;;
-            本地安装Mod) ui_mods_install_local ;;
-            管理Mod) ui_mods_manage ;;
-            微软账号) ui_account ;;
-            设置) ui_settings ;;
             查看日志) ui_logs ;;
-            "") return 0 ;;
+            返回主界面|"") return 0 ;;
             *) ;;
         esac
+    done
+}
+
+# 资源管理：目前包含 Modrinth Mod 与本地 Mod 安装、管理。
+ui_resources() {
+    local choice
+
+    while :; do
+        if ! choice=$(gui_buttons "资源管理" \
+            "管理 Mod（搜索安装、本地安装、查看或删除）；资源包和光影文件可在游戏目录中手动管理。\n\n当前版本：${CFG_SELECTED_VERSION:-未选择}" \
+            "搜索安装Mod" "本地安装Mod" "管理Mod" "返回"); then
+            return 0
+        fi
+        case $choice in
+            搜索安装Mod) ui_mods_install_direct ;;
+            本地安装Mod) ui_mods_install_local ;;
+            管理Mod) ui_mods_manage ;;
+            返回|"") return 0 ;;
+            *) ;;
+        esac
+    done
+}
+
+# 主界面：四个直接按钮。退出使用窗口管理器提供的右上角关闭按钮。
+ui_launcher_home() {
+    local choice account_line
+
+    while :; do
+        account_line=$(ms_account_display_name)
+        if ! choice=$(gui_buttons "启动器" \
+            "账号：$account_line\n当前版本：${CFG_SELECTED_VERSION:-未选择}    内存：$CFG_MEMORY MB\n\n点击按钮直接打开功能：" \
+            "账号管理" "游戏实例管理" "资源管理" "设置"); then
+            return 0
+        fi
+
+        case $choice in
+            账号管理) ui_account ;;
+            游戏实例管理) ui_game_instances ;;
+            资源管理) ui_resources ;;
+            设置) ui_settings ;;
+            *) ;;
+        esac
+        if (( UI_EXIT_LAUNCHER )); then
+            return 0
+        fi
     done
 }
 
