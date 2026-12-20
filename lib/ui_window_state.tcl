@@ -36,6 +36,12 @@ proc ::save_window_position {} {
     if {![winfo exists .] || ![winfo viewable .]} { return }
     set x [winfo rootx .]
     set y [winfo rooty .]
+    # wm geometry 的 x/y 是窗口外框位置；原生标题栏下必须保存它，
+    # 否则下一页会把客户区坐标当成外框坐标，逐次向右下漂移。
+    if {[regexp {^[0-9]+x[0-9]+\+([0-9]+)\+([0-9]+)$} [wm geometry .] -> gx gy]} {
+        set x $gx
+        set y $gy
+    }
     set w [winfo width .]
     set h [winfo height .]
     if {[catch {file mkdir [file dirname $path]}]} { return }

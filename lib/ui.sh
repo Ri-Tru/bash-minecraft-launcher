@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ui.sh - 启动器界面
 #
-# 主界面与二级页面优先使用本地 Tcl/Tk 自绘；Tk 不可用时回退到系统对话框工具或终端。
+# 主界面与二级页面优先使用本地 Tcl/Tk 绘制；Tk 不可用时回退到系统对话框工具或终端。
 
 UI_FORMS_MODE=0
 UI_TK_DIALOGS=0
@@ -1261,7 +1261,7 @@ _ui_java_status_label() {
     fi
 }
 
-# 主界面：侧边栏直接入口 + 启动按钮。优先使用本地 Tcl/Tk 窗口（可自绘右上角 X），否则回退到 zenity/yad 按钮。
+# 主界面：侧边栏直接入口 + 启动按钮。优先使用本地 Tcl/Tk 窗口，否则回退到 zenity/yad 按钮。
 ui_launcher_home() {
     local choice account_line instance_subtitle java_status
     local -a main_buttons=(账号管理 实例管理 下载 资源管理 设置)

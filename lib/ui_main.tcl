@@ -47,20 +47,16 @@ if {[regexp {^(.*)（离线）$} $account_line -> n]} {
 }
 
 wm withdraw .
-wm overrideredirect . 1
 wm protocol . WM_DELETE_WINDOW {::ui_quit 1}
 wm title . "启动器 - Bash Minecraft Launcher"
 wm resizable . 0 0
 
-set TITLE_BG "#5b6ac7"
-set TITLE_BORDER "#4553a6"
 set BG "#1b2536"
 set FG "#eef3fb"
 set MUTED "#c2cde5"
 set SECTION "#dce4f7"
 set SIDEBAR_LINE "#b5c1dc"
 set CHEV "#c8d3ea"
-set CLOSE_HOVER "#d64545"
 set LAUNCH_SUB "#e2e7ff"
 . configure -bg $BG
 
@@ -118,59 +114,8 @@ proc ::choose {label} {
     ::ui_emit_result $label
 }
 
-proc ::start_move {x y} {
-    set ::drag_x $x
-    set ::drag_y $y
-    set ::win_x [winfo rootx .]
-    set ::win_y [winfo rooty .]
-}
-proc ::drag_move {x y} {
-    set nx [expr {$::win_x + $x - $::drag_x}]
-    set ny [expr {$::win_y + $y - $::drag_y}]
-    if {$nx < 0} { set nx 0 }
-    if {$ny < 0} { set ny 0 }
-    wm geometry . +${nx}+${ny}
-}
-
 set root [frame .root -bg $BG -highlightthickness 0]
 pack $root -fill both -expand 1
-
-# 标题栏
-set titlebar [frame $root.titlebar -bg $TITLE_BG -height 54]
-pack $titlebar -fill x -side top
-set logoLabel ""
-if {$logo_image ne ""} {
-    set logoLabel [label $titlebar.logo -image $logo_image -bg $TITLE_BG -bd 0 -highlightthickness 0]
-    pack $logoLabel -side left -padx {14 9} -pady 0
-}
-set titleLabel [label $titlebar.title -text "Bash Minecraft Launcher" \
-    -bg $TITLE_BG -fg "#ffffff" -font [list $FONT 12 bold] -anchor w]
-pack $titleLabel -side left -fill y
-if {$app_version ne ""} {
-    set versionLabel [label $titlebar.version -text $app_version \
-        -bg $TITLE_BG -fg "#dce3ff" -font [list $FONT 9] -anchor w]
-    pack $versionLabel -side left -fill y -padx {8 0}
-}
-set closeBtn [button $titlebar.close -text "✕" -command {::ui_quit 1} \
-    -bg $TITLE_BG -fg "#ffffff" -activebackground $CLOSE_HOVER -activeforeground "#ffffff" \
-    -relief flat -bd 0 -highlightthickness 0 -cursor hand2 \
-    -font [list $FONT 13 bold] -width 3 -takefocus 0]
-pack $closeBtn -side right -fill y
-frame $root.titleline -bg $TITLE_BORDER -height 1
-pack $root.titleline -fill x -side top
-
-foreach w [list $titlebar $titleLabel] {
-    bind $w <ButtonPress-1> {::start_move %X %Y}
-    bind $w <B1-Motion> {::drag_move %X %Y}
-}
-if {$logo_image ne "" && $logoLabel ne ""} {
-    bind $logoLabel <ButtonPress-1> {::start_move %X %Y}
-    bind $logoLabel <B1-Motion> {::drag_move %X %Y}
-}
-if {$app_version ne ""} {
-    bind $versionLabel <ButtonPress-1> {::start_move %X %Y}
-    bind $versionLabel <B1-Motion> {::drag_move %X %Y}
-}
 
 # 主内容：场景背景 + 侧边栏 + 启动按钮
 set canvas [canvas $root.content -width 1080 -height 606 -bg $BG -highlightthickness 0 -bd 0]
@@ -318,7 +263,7 @@ bind . <Escape> {::ui_quit 1}
 update idletasks
 set W 1080
 set H [winfo reqheight .root]
-if {$H < 660} { set H 660 }
+if {$H < 606} { set H 606 }
 set anchor [::initial_window_position $W $H]
 wm geometry . ${W}x${H}
 wm deiconify .
@@ -337,4 +282,3 @@ wm geometry . ${W}x${H}+${x}+${y}
 raise .
 after 50 ::signal_window_ready
 focus -force .
-grab set .

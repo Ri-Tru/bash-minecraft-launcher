@@ -1,6 +1,6 @@
 #!/usr/bin/env wish
 # 二级页面 / 对话框（本地 Tcl/Tk 运行时）。
-# 与主窗口共用标题栏、场景背景、字体与配色。
+# 与主窗口共用场景背景、字体与配色。
 
 encoding system utf-8
 
@@ -34,17 +34,13 @@ if {$mode eq "list" || $mode eq "buttons" || $mode eq "form" || $mode eq "text"}
     set ::save_window_on_exit 1
 }
 
-set TITLE_BG "#5b6ac7"
-set TITLE_BORDER "#4553a6"
 set BG "#141b26"
 set PANEL_BG "#0f1724"
 set FG "#eef3fb"
 set MUTED "#b8c6dd"
 set ACCENT "#6ea8fe"
-set CLOSE_HOVER "#d64545"
 
 wm withdraw .
-wm overrideredirect . 1
 wm title . $APP_NAME
 wm resizable . 0 0
 
@@ -54,19 +50,6 @@ proc ::try_photo {path} {
     return $img
 }
 
-proc ::start_move {x y} {
-    set ::drag_x $x
-    set ::drag_y $y
-    set ::win_x [winfo rootx .]
-    set ::win_y [winfo rooty .]
-}
-proc ::drag_move {x y} {
-    set nx [expr {$::win_x + $x - $::drag_x}]
-    set ny [expr {$::win_y + $y - $::drag_y}]
-    if {$nx < 0} { set nx 0 }
-    if {$ny < 0} { set ny 0 }
-    wm geometry . +${nx}+${ny}
-}
 proc ::result {text} {
     ::ui_emit_result $text
 }
@@ -102,45 +85,9 @@ set entry_well [::try_photo [file join $asset_dir entry_well.png]]
 
 catch {ttk::style theme use clam}
 
-proc ::new_window {show_close} {
+proc ::new_window {} {
     set root [frame .root -bg $::BG -highlightthickness 0]
     pack $root -fill both -expand 1
-    set titlebar [frame $root.titlebar -bg $::TITLE_BG -height 54]
-    pack $titlebar -fill x -side top
-    set logoLabel ""
-    if {$::app_icon ne ""} {
-        set logoLabel [label $titlebar.logo -image $::app_icon -bg $::TITLE_BG -bd 0 -highlightthickness 0]
-        pack $logoLabel -side left -padx {14 9} -pady 0
-    }
-    set titleLabel [label $titlebar.title -text $::APP_NAME \
-        -bg $::TITLE_BG -fg "#ffffff" -font [list $::FONT 12 bold] -anchor w]
-    pack $titleLabel -side left -fill y
-    if {$::app_version ne ""} {
-        set versionLabel [label $titlebar.version -text $::app_version \
-            -bg $::TITLE_BG -fg "#dce3ff" -font [list $::FONT 9] -anchor w]
-        pack $versionLabel -side left -fill y -padx {8 0}
-    }
-    if {$show_close} {
-        set closeBtn [button $titlebar.close -text "✕" -command {::ui_cancel $::cancel_code} \
-            -bg $::TITLE_BG -fg "#ffffff" -activebackground $::CLOSE_HOVER -activeforeground "#ffffff" \
-            -relief flat -bd 0 -highlightthickness 0 -cursor hand2 \
-            -font [list $::FONT 13 bold] -width 3 -takefocus 0]
-        pack $closeBtn -side right -fill y
-    }
-    frame $root.titleline -bg $::TITLE_BORDER -height 1
-    pack $root.titleline -fill x -side top
-    foreach w [list $titlebar $titleLabel] {
-        bind $w <ButtonPress-1> {::start_move %X %Y}
-        bind $w <B1-Motion> {::drag_move %X %Y}
-    }
-    if {$logoLabel ne ""} {
-        bind $logoLabel <ButtonPress-1> {::start_move %X %Y}
-        bind $logoLabel <B1-Motion> {::drag_move %X %Y}
-    }
-    if {$::app_version ne ""} {
-        bind $versionLabel <ButtonPress-1> {::start_move %X %Y}
-        bind $versionLabel <B1-Motion> {::drag_move %X %Y}
-    }
     set content [frame $root.content -bg $::BG -highlightthickness 0]
     pack $content -fill both -expand 1
     wm protocol . WM_DELETE_WINDOW {::ui_cancel $::cancel_code}
@@ -167,7 +114,6 @@ proc ::show_window {width {focus_widget ""}} {
         if {$y < 0} { set y 0 }
     }
     wm geometry . ${width}x${h}+${x}+${y}
-    grab set .
     if {$focus_widget ne ""} {
         focus -force $focus_widget
     } else {
@@ -259,7 +205,7 @@ proc ::page_sidebar {title prompt} {
 }
 
 proc ::setup_page {title prompt} {
-    ::new_window 1
+    ::new_window
     wm title . "$title - $::APP_NAME"
     ::page_canvas
     ::page_sidebar $title $prompt
@@ -496,7 +442,7 @@ if {$mode eq "info" || $mode eq "error" || $mode eq "yesno"} {
     set dtitle [lindex $dargs 0]
     set message [lindex $dargs 1]
     if {$mode eq "yesno"} { set cancel_code 1 } else { set cancel_code 0 }
-    ::new_window 1
+    ::new_window
     wm title . "$dtitle - $::APP_NAME"
     set W 700
     set H 400
@@ -538,7 +484,7 @@ if {$mode eq "input"} {
     set dtitle [lindex $dargs 0]
     set prompt [lindex $dargs 1]
     set default [lindex $dargs 2]
-    ::new_window 1
+    ::new_window
     wm title . "$dtitle - $::APP_NAME"
     set W 660
     set H 300
@@ -574,7 +520,7 @@ if {$mode eq "input"} {
 if {$mode eq "progress"} {
     set dtitle [lindex $dargs 0]
     set cancel_code 0
-    ::new_window 0
+    ::new_window
     wm title . "$dtitle - $::APP_NAME"
     set W 620
     set H 200
