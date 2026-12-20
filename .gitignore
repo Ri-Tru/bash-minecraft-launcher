@@ -1,3 +1,4 @@
 .tmp/
+.ui-deps/
 *.log
 *.part

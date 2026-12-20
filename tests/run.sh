@@ -20,6 +20,8 @@ source "$MODULE_DIR/game.sh"
 source "$MODULE_DIR/loaders.sh"
 source "$MODULE_DIR/fabric.sh"
 source "$MODULE_DIR/mods.sh"
+source "$MODULE_DIR/gui.sh"
+source "$MODULE_DIR/ui.sh"
 
 pass=0
 fail=0
@@ -275,6 +277,27 @@ else
 fi
 PATH=$OLD_PATH
 unset FAKE_ARIA2_LOG FAKE_CURL_LOG FAKE_ARIA2_FAIL
+
+echo "[9] 本地 UI 运行时检测"
+UI_TEST_ROOT="$TEST_HOME/ui-deps"
+mkdir -p "$UI_TEST_ROOT/tcltk/usr/bin" "$UI_TEST_ROOT/tcltk/usr/lib"
+printf '#!/bin/sh\n' >"$UI_TEST_ROOT/tcltk/usr/bin/wish8.6"
+chmod +x "$UI_TEST_ROOT/tcltk/usr/bin/wish8.6"
+: >"$UI_TEST_ROOT/tcltk/usr/lib/libtk8.6.so"
+OLD_DISPLAY=${DISPLAY-}
+OLD_GUI_BACKEND=${GUI_BACKEND-}
+export MC_LAUNCHER_UI_DEPS="$UI_TEST_ROOT"
+DISPLAY=:test GUI_BACKEND=zenity
+check_eq "本地 Tk wish 路径" "$(_ui_tk_wish)" "$UI_TEST_ROOT/tcltk/usr/bin/wish8.6"
+if ui_tk_available; then ok "检测到本地 Tk 运行时"; else bad "未检测到本地 Tk 运行时"; fi
+GUI_BACKEND=tui
+if ui_tk_available; then bad "TUI 模式不应使用 Tk"; else ok "TUI 模式回退"; fi
+GUI_BACKEND=zenity
+DISPLAY=""
+if ui_tk_available; then bad "无 DISPLAY 不应使用 Tk"; else ok "无 DISPLAY 回退"; fi
+unset MC_LAUNCHER_UI_DEPS
+if [[ -n $OLD_DISPLAY ]]; then DISPLAY=$OLD_DISPLAY; else unset DISPLAY; fi
+if [[ -n $OLD_GUI_BACKEND ]]; then GUI_BACKEND=$OLD_GUI_BACKEND; else unset GUI_BACKEND; fi
 
 # 所有测试完成后清理测试数据目录（保留 .tmp 由 .gitignore 忽略）
 # rm -rf -- "$TEST_HOME"

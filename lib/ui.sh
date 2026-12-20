@@ -890,16 +890,68 @@ ui_resources() {
     done
 }
 
-# 主界面：四个直接按钮。退出使用窗口管理器提供的右上角关闭按钮。
+_ui_tk_root() {
+    if [[ -n ${MC_LAUNCHER_UI_DEPS:-} ]]; then
+        printf '%s' "$MC_LAUNCHER_UI_DEPS"
+    else
+        printf '%s' "$MODULE_DIR/../.ui-deps"
+    fi
+}
+
+_ui_tk_wish() {
+    local root
+    root="$(_ui_tk_root)/tcltk"
+    if [[ -x "$root/usr/bin/wish8.6" && -f "$root/usr/lib/libtk8.6.so" ]]; then
+        printf '%s' "$root/usr/bin/wish8.6"
+        return 0
+    fi
+    command -v wish8.6 2>/dev/null || command -v wish 2>/dev/null
+}
+
+ui_tk_available() {
+    [[ $GUI_BACKEND != tui ]] || return 1
+    [[ -n ${DISPLAY:-} ]] || return 1
+    [[ -f "$MODULE_DIR/ui_main.tcl" ]] || return 1
+    _ui_tk_wish >/dev/null 2>&1
+}
+
+# ui_tk_main <账号文字> <当前版本> <内存> <按钮...>
+ui_tk_main() {
+    local account=$1 current=$2 memory=$3
+    shift 3
+    local root wish
+    root="$(_ui_tk_root)/tcltk"
+    wish=$(_ui_tk_wish) || return 1
+    if [[ $wish == "$root/usr/bin/wish8.6" ]]; then
+        LD_LIBRARY_PATH="$root/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+        TCL_LIBRARY="$root/usr/lib/tcl8.6" \
+        TK_LIBRARY="$root/usr/lib/tk8.6" \
+        "$wish" "$MODULE_DIR/ui_main.tcl" "$account" "$current" "$memory" "$@" \
+            2>>"${MAIN_LOG:-/dev/null}"
+    else
+        "$wish" "$MODULE_DIR/ui_main.tcl" "$account" "$current" "$memory" "$@" \
+            2>>"${MAIN_LOG:-/dev/null}"
+    fi
+}
+
+# 主界面：四个直接按钮。优先使用本地 Tcl/Tk 窗口（可自绘右上角 X），否则回退到 zenity/yad 按钮。
 ui_launcher_home() {
     local choice account_line
+    local -a main_buttons=(账号管理 游戏实例管理 资源管理 设置)
 
     while :; do
         account_line=$(ms_account_display_name)
-        if ! choice=$(gui_buttons "启动器" \
-            "账号：$account_line\n当前版本：${CFG_SELECTED_VERSION:-未选择}    内存：$CFG_MEMORY MB\n\n点击按钮直接打开功能：" \
-            "账号管理" "游戏实例管理" "资源管理" "设置"); then
-            return 0
+        if ui_tk_available; then
+            if ! choice=$(ui_tk_main "$account_line" "${CFG_SELECTED_VERSION:-未选择}" \
+                "$CFG_MEMORY" "${main_buttons[@]}"); then
+                return 0
+            fi
+        else
+            if ! choice=$(gui_buttons "启动器" \
+                "账号：$account_line\n当前版本：${CFG_SELECTED_VERSION:-未选择}    内存：$CFG_MEMORY MB\n\n点击按钮直接打开功能：" \
+                "${main_buttons[@]}"); then
+                return 0
+            fi
         fi
 
         case $choice in

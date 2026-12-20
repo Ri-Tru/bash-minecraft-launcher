@@ -89,6 +89,7 @@ $APP_NAME $APP_VERSION
   图形界面需要 zenity、yad 或 kdialog 之一
   旧版原生库解压、Forge/NeoForge 安装需要 unzip 或 jar
   微软账号登录需要 curl，并在设置中填写自己的 Azure 公共客户端 ID
+  主界面按钮推荐使用本地 Tcl/Tk：scripts/install_ui_deps.sh（只解包到 .ui-deps/，不修改系统）
 
 说明:
   支持离线账号和微软账号；微软账号需要在设置中填写 Azure 客户端 ID。
