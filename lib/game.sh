@@ -114,24 +114,55 @@ installed_versions() {
     shopt -u nullglob
 }
 
-is_fabric_version() {
-    local id=$1 file n i name main
+# 判断版本 JSON 使用的 Mod 加载器: fabric / forge / neoforge / vanilla。
+# 输出加载器名称；版本 JSON 不存在时返回 1。
+version_loader() {
+    local id=${1:-} file n i name main lname
     valid_version_id "$id" || return 1
     file="$VERSIONS_DIR/$id/$id.json"
     [[ -f $file ]] || return 1
     json_load "$file" || return 1
+
     main=$(json_get /mainClass || true)
     if [[ $main == *fabric* || $main == *KnotClient* ]]; then
+        printf 'fabric'
         return 0
     fi
-    n=$(json_len /libraries 2>/dev/null) || return 1
+
+    n=$(json_len /libraries 2>/dev/null) || n=0
     for ((i = 0; i < n; i++)); do
         name=${JV["/libraries/$i/name"]:-}
-        if [[ $name == net.fabricmc:fabric-loader:* ]]; then
-            return 0
-        fi
+        case $name in
+            net.fabricmc:fabric-loader:*)
+                printf 'fabric'
+                return 0
+                ;;
+            net.neoforged:*)
+                printf 'neoforge'
+                return 0
+                ;;
+            net.minecraftforge:*)
+                printf 'forge'
+                return 0
+                ;;
+        esac
     done
-    return 1
+
+    lname=${id,,}
+    if [[ $lname == *neoforge* ]]; then
+        printf 'neoforge'
+    elif [[ $lname == *fabric* ]]; then
+        printf 'fabric'
+    elif [[ $lname == *forge* ]]; then
+        printf 'forge'
+    else
+        printf 'vanilla'
+    fi
+    return 0
+}
+
+is_fabric_version() {
+    [[ $(version_loader "${1:-}") == fabric ]]
 }
 
 installed_fabric_versions() {
@@ -261,7 +292,7 @@ rules_allow() {
         if (( cond_ok )) && [[ ${JT["$rp/features"]:-} == o ]]; then
             while IFS=$'\t' read -r key _; do
                 wanted=${JV["$rp/features/$key"]:-0}
-                # 启动器固定使用离线账号、默认窗口；这些 feature 均为 false。
+                # 启动器不启用以下 feature，均按 false 处理。
                 case $key in
                     has_custom_resolution|is_demo_user|has_quick_plays_support|is_quick_play_singleplayer|is_quick_play_multiplayer|is_quick_play_realms)
                         actual=0
@@ -665,17 +696,17 @@ check_java() {
 
 _substitute_placeholders() {
     local s=$1 cp=$2
-    s=${s//'${auth_player_name}'/$CFG_USERNAME}
+    s=${s//'${auth_player_name}'/${ACCOUNT_NAME:-$CFG_USERNAME}}
     s=${s//'${version_name}'/$VER_ID}
     s=${s//'${game_directory}'/$GAME_DIR}
     s=${s//'${assets_root}'/$ASSETS_DIR}
     s=${s//'${assets_index_name}'/${VER_ASSET_INDEX_ID:-legacy}}
-    s=${s//'${auth_uuid}'/${LAUNCH_UUID:-}}
-    s=${s//'${auth_access_token}'/0}
-    s=${s//'${auth_session}'/0}
-    s=${s//'${clientid}'/0}
-    s=${s//'${auth_xuid}'/}
-    s=${s//'${user_type}'/legacy}
+    s=${s//'${auth_uuid}'/${ACCOUNT_UUID:-}}
+    s=${s//'${auth_access_token}'/${ACCOUNT_ACCESS_TOKEN:-0}}
+    s=${s//'${auth_session}'/${ACCOUNT_ACCESS_TOKEN:-0}}
+    s=${s//'${clientid}'/${ACCOUNT_CLIENT_ID:-0}}
+    s=${s//'${auth_xuid}'/${ACCOUNT_XUID:-}}
+    s=${s//'${user_type}'/${ACCOUNT_USER_TYPE:-legacy}}
     s=${s//'${version_type}'/${VER_TYPE:-release}}
     s=${s//'${user_properties}'/\{\}}
     s=${s//'${natives_directory}'/$VER_NATIVES_DIR}
@@ -703,10 +734,19 @@ build_launch_command() {
     fi
     cp_parts=("${VER_CP_LIBS[@]}" "$VER_CLIENT_JAR")
     cp=$(IFS=:; printf '%s' "${cp_parts[*]}")
-    [[ -n ${LAUNCH_UUID:-} ]] || LAUNCH_UUID=$(offline_uuid "$CFG_USERNAME") || {
-        log "无法生成离线 UUID"
-        return 1
-    }
+    # 兼容直接调用 build_launch_command 的测试/旧调用方；正常启动前由
+    # account_prepare_for_launch 填好 ACCOUNT_*。
+    if [[ -z ${ACCOUNT_NAME:-} ]]; then
+        ACCOUNT_NAME=$CFG_USERNAME
+        ACCOUNT_UUID=${LAUNCH_UUID:-$(offline_uuid "$CFG_USERNAME")} || {
+            log "无法生成离线 UUID"
+            return 1
+        }
+        ACCOUNT_ACCESS_TOKEN=0
+        ACCOUNT_USER_TYPE=legacy
+        ACCOUNT_XUID=""
+        ACCOUNT_CLIENT_ID=0
+    fi
 
     LAUNCH_ARGS=("$VER_JAVA_BIN" "-Xms${CFG_MEMORY}M" "-Xmx${CFG_MEMORY}M")
     if (( VER_HAS_JVM_ARGS )); then
@@ -736,13 +776,43 @@ _quote_command() {
     printf '\n'
 }
 
+# 命令日志/调试文件使用：隐藏 Microsoft 访问令牌，避免令牌写入明文日志。
+_quote_command_redacted() {
+    local part
+    if [[ ${ACCOUNT_ACCESS_TOKEN:-0} == "0" || -z ${ACCOUNT_ACCESS_TOKEN:-} ]]; then
+        _quote_command "$@"
+        return 0
+    fi
+    local mask_next=0
+    for part in "$@"; do
+        if (( mask_next )); then
+            printf '<redacted> '
+            mask_next=0
+            continue
+        fi
+        case $part in
+            --accessToken|--session)
+                printf '%s ' "$part"
+                mask_next=1
+                ;;
+            --accessToken=*|--session=*)
+                printf '%s=<redacted> ' "${part%%=*}"
+                ;;
+            *)
+                printf '%q ' "$part"
+                ;;
+        esac
+    done
+    printf '\n'
+}
+
 write_launch_command_file() {
     local file=$1
     {
         printf '版本: %s\n' "$VER_ID"
         printf 'Java: %s\n' "$VER_JAVA_BIN"
         printf '命令:\n'
-        _quote_command "${LAUNCH_ARGS[@]}"
+        _quote_command_redacted "${LAUNCH_ARGS[@]}"
     } >"$file"
 }
 
@@ -790,11 +860,14 @@ task_launch() {
 
     progress 4 "检查 Java 运行环境..."
     check_java || return 1
-    LAUNCH_UUID=$(offline_uuid "$CFG_USERNAME") || {
-        log "无法生成离线 UUID"
+    if ! account_prepare_for_launch; then
         return 1
-    }
-    log "离线账号: $CFG_USERNAME ($LAUNCH_UUID)"
+    fi
+    if [[ ${CFG_ACCOUNT_TYPE:-offline} == microsoft ]]; then
+        log "微软账号: $ACCOUNT_NAME ($ACCOUNT_UUID)"
+    else
+        log "离线账号: $ACCOUNT_NAME ($ACCOUNT_UUID)"
+    fi
     build_launch_command || return 1
 
     if [[ $dry == 1 ]]; then
@@ -843,10 +916,10 @@ task_launch() {
         printf '=== %s ===\n' "$APP_NAME"
         printf '时间: %s\n' "$(date '+%F %T')"
         printf '版本: %s\n' "$id"
-        printf '账号(离线): %s\n' "$CFG_USERNAME"
+        printf '账号: %s\n' "$(ms_account_display_name)"
         printf 'Java: %s\n' "$VER_JAVA_BIN"
         printf '命令:\n'
-        _quote_command "${launch_cmd[@]}"
+        _quote_command_redacted "${launch_cmd[@]}"
         printf '\n--- 游戏输出 ---\n'
     } >"$game_log" || {
         log "无法创建游戏日志: $game_log"

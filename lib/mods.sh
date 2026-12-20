@@ -349,9 +349,23 @@ mods_remove_file() {
     return 0
 }
 
+# 检查 JAR 中是否包含指定条目（unzip 或 jar 均可用）。
+_mods_jar_has_entry() {
+    local src=$1 pattern=$2
+    if have unzip; then
+        unzip -l "$src" 2>/dev/null | grep -E "$pattern" >/dev/null
+    elif have jar; then
+        jar tf "$src" 2>/dev/null | grep -E "$pattern" >/dev/null
+    else
+        # 没有解压/列举工具时无法检查，按通过处理。
+        return 0
+    fi
+}
+
 # 复制本地 jar 到 mods 目录。返回目标路径。
+# mods_install_local <源文件> [fabric|forge|neoforge]
 mods_install_local() {
-    local src=$1 base dest
+    local src=$1 loader=${2:-fabric} base dest pattern label
     [[ -f $src ]] || {
         log "文件不存在: $src"
         return 1
@@ -364,16 +378,27 @@ mods_install_local() {
         log "请选择 .jar 格式的 Mod 文件"
         return 1
     }
-    if have unzip; then
-        if ! unzip -l "$src" 2>/dev/null | grep -E '(^| )fabric\.mod\.json$' >/dev/null; then
-            log "该 JAR 不包含 fabric.mod.json，可能不是 Fabric Mod"
+    case $loader in
+        fabric)
+            label="Fabric"
+            pattern='(^| )fabric\.mod\.json$'
+            ;;
+        forge)
+            label="Forge"
+            pattern='(^| )(META-INF/mods\.toml|mcmod\.info)$'
+            ;;
+        neoforge)
+            label="NeoForge"
+            pattern='(^| )META-INF/(neoforge\.)?mods\.toml$'
+            ;;
+        *)
+            log "未知的 Mod 加载器: $loader"
             return 1
-        fi
-    elif have jar; then
-        if ! jar tf "$src" 2>/dev/null | grep -E '^(\./)?fabric\.mod\.json$' >/dev/null; then
-            log "该 JAR 不包含 fabric.mod.json，可能不是 Fabric Mod"
-            return 1
-        fi
+            ;;
+    esac
+    if ! _mods_jar_has_entry "$src" "$pattern"; then
+        log "该 JAR 不包含 $label 所需的 Mod 元数据，可能不是 $label Mod"
+        return 1
     fi
     dest="$MODS_DIR/$base"
     if [[ "$(cd "$(dirname "$src")" 2>/dev/null && pwd)/$base" == "$dest" ]]; then
@@ -389,11 +414,11 @@ mods_install_local() {
     return 0
 }
 
-# task_mods_install_local <源文件>：在 run_task 中调用。
+# task_mods_install_local <源文件> [fabric|forge|neoforge]：在 run_task 中调用。
 task_mods_install_local() {
-    local src=$1 dest
+    local src=$1 loader=${2:-fabric} dest
     progress 15 "检查 Mod 文件..."
-    dest=$(mods_install_local "$src") || return 1
+    dest=$(mods_install_local "$src" "$loader") || return 1
     progress 100 "已安装到 $(list_cell "$dest")"
     return 0
 }

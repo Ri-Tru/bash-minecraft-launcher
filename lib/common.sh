@@ -130,6 +130,8 @@ CFG_GAME_DIR=""
 CFG_SELECTED_VERSION=""
 CFG_THREADS=8
 CFG_SETUP_DONE=0
+CFG_ACCOUNT_TYPE="offline"
+CFG_MS_CLIENT_ID=""
 
 valid_username() {
     [[ $1 =~ ^[A-Za-z0-9_]{1,16}$ ]]
@@ -139,6 +141,10 @@ valid_version_id() {
     [[ $1 =~ ^[A-Za-z0-9._+-]+$ ]] || return 1
     [[ $1 != .* && $1 != *..* && $1 != *. ]] || return 1
     return 0
+}
+
+valid_uuid() {
+    [[ ${1:-} =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]
 }
 
 set_default_paths() {
@@ -153,6 +159,8 @@ set_default_paths() {
     LATEST_TASK_LOG="$LOG_DIR/latest-task.log"
     LATEST_GAME_LOG="$LOG_DIR/latest-game.log"
     MANIFEST_FILE="$CACHE_DIR/version_manifest_v2.json"
+    ACCOUNT_DIR="$DATA_ROOT/accounts"
+    MS_ACCOUNT_FILE="$ACCOUNT_DIR/microsoft.conf"
 }
 
 load_config() {
@@ -168,6 +176,8 @@ load_config() {
                 selected_version) CFG_SELECTED_VERSION=$value ;;
                 threads)        CFG_THREADS=$value ;;
                 setup_done)     CFG_SETUP_DONE=$value ;;
+                account_type)   CFG_ACCOUNT_TYPE=$value ;;
+                ms_client_id)   CFG_MS_CLIENT_ID=$value ;;
             esac
         done <"$CONFIG_FILE"
     fi
@@ -185,6 +195,9 @@ load_config() {
     fi
     valid_version_id "${CFG_SELECTED_VERSION:-}" || CFG_SELECTED_VERSION=""
     [[ ${CFG_SETUP_DONE:-0} == 1 ]] || CFG_SETUP_DONE=0
+    [[ ${CFG_ACCOUNT_TYPE:-offline} == microsoft ]] || CFG_ACCOUNT_TYPE="offline"
+    CFG_MS_CLIENT_ID=${CFG_MS_CLIENT_ID//$'\n'/}
+    valid_uuid "${CFG_MS_CLIENT_ID:-}" || CFG_MS_CLIENT_ID=""
 
     set_default_paths
 }
@@ -195,6 +208,8 @@ save_config() {
     [[ $CFG_MEMORY =~ ^[0-9]+$ ]] || CFG_MEMORY=2048
     [[ $CFG_THREADS =~ ^[0-9]+$ ]] || CFG_THREADS=8
     valid_version_id "${CFG_SELECTED_VERSION:-}" || CFG_SELECTED_VERSION=""
+    [[ ${CFG_ACCOUNT_TYPE:-offline} == microsoft ]] || CFG_ACCOUNT_TYPE="offline"
+    valid_uuid "${CFG_MS_CLIENT_ID:-}" || CFG_MS_CLIENT_ID=""
 
     # 防止异常换行破坏配置文件格式
     CFG_GAME_DIR=${CFG_GAME_DIR//$'\n'/}
@@ -212,6 +227,8 @@ save_config() {
         printf 'selected_version=%s\n' "${CFG_SELECTED_VERSION:-}"
         printf 'threads=%s\n' "$CFG_THREADS"
         printf 'setup_done=%s\n' "$CFG_SETUP_DONE"
+        printf 'account_type=%s\n' "$CFG_ACCOUNT_TYPE"
+        printf 'ms_client_id=%s\n' "${CFG_MS_CLIENT_ID:-}"
     } >"$tmp" || {
         rm -f "$tmp"
         return 1
@@ -364,6 +381,62 @@ http_get_string() {
     fi
     log "缺少下载工具: 需要 curl 或 wget"
     return 1
+}
+
+# 微软登录等 JSON/表单请求需要 curl；这里不自动重试，由调用方处理 OAuth 错误。
+# 输出 HTTP 状态码，响应体写入 outfile；curl 本身失败时返回非 0。
+http_post_form() {
+    local url=$1 out=$2
+    shift 2
+    local key value body="" tmp rc
+    local -a pairs=()
+
+    have curl || {
+        log "该请求需要 curl"
+        return 1
+    }
+    while (( $# >= 2 )); do
+        key=$1
+        value=$2
+        shift 2
+        pairs+=("$(urlencode "$key")=$(urlencode "$value")")
+    done
+    if (( ${#pairs[@]} > 0 )); then
+        local IFS='&'
+        body="${pairs[*]}"
+    fi
+    tmp="$CACHE_DIR/.post-form.$$.$RANDOM"
+    mkdir -p "$CACHE_DIR" 2>/dev/null || true
+    ( umask 077; printf '%s' "$body" >"$tmp" ) || return 1
+    curl -sS -L --connect-timeout 20 --max-time 90 -A "$USER_AGENT" \
+        -H 'Content-Type: application/x-www-form-urlencoded' \
+        -H 'Accept: application/json' \
+        --data-binary "@$tmp" -o "$out" -w '%{http_code}' "$url" 2>/dev/null
+    rc=$?
+    rm -f -- "$tmp"
+    return $rc
+}
+
+http_post_json() {
+    local url=$1 data_file=$2 out=$3
+    have curl || {
+        log "该请求需要 curl"
+        return 1
+    }
+    curl -sS -L --connect-timeout 20 --max-time 90 -A "$USER_AGENT" \
+        -H 'Content-Type: application/json' -H 'Accept: application/json' \
+        --data-binary "@$data_file" -o "$out" -w '%{http_code}' "$url" 2>/dev/null
+}
+
+http_get_auth_json() {
+    local url=$1 token=$2 out=$3
+    have curl || {
+        log "该请求需要 curl"
+        return 1
+    }
+    curl -sS -L --connect-timeout 20 --max-time 90 -A "$USER_AGENT" \
+        -H 'Accept: application/json' -H "Authorization: Bearer $token" \
+        -o "$out" -w '%{http_code}' "$url" 2>/dev/null
 }
 
 download_verified() {

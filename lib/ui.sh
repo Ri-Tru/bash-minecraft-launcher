@@ -272,6 +272,130 @@ ui_install_fabric() {
     return 0
 }
 
+ui_install_forge() {
+    local mc loader id
+
+    mc=$(ui_choose_manifest_version "安装 Forge") || return 0
+    if ! resolve_java_bin; then
+        gui_error "安装 Forge" "找不到 Java：${CFG_JAVA:-java}。\n\n请先在设置中填写可用的 Java 路径。"
+        return 0
+    fi
+    if ! loader=$(forge_choose_version "$mc"); then
+        ui_main_error "安装 Forge" "无法获取 Minecraft $mc 的 Forge 版本。\n该版本可能还没有 Forge 支持。"
+        return 0
+    fi
+
+    if [[ ! -f "$VERSIONS_DIR/$mc/$mc.json" || ! -f "$VERSIONS_DIR/$mc/.complete" ]]; then
+        ui_install_version_direct "$mc" || return 0
+    fi
+
+    if run_task "安装 Forge $loader" task_install_forge "$mc" "$loader"; then
+        id=$(forge_version_id "$mc" "$loader")
+        if ! ui_version_installed "$id"; then
+            gui_error "安装 Forge" "Forge 安装任务已结束，但没有找到生成的版本。"
+            return 0
+        fi
+        CFG_SELECTED_VERSION=$id
+        if ! save_config; then
+            gui_error "安装 Forge" "Forge 已安装，但无法保存配置。"
+        fi
+    else
+        ui_task_error "安装 Forge 失败" "无法安装 Forge $loader（Minecraft $mc）。"
+    fi
+    return 0
+}
+
+ui_install_neoforge() {
+    local mc loader id
+
+    mc=$(ui_choose_manifest_version "安装 NeoForge") || return 0
+    if ! resolve_java_bin; then
+        gui_error "安装 NeoForge" "找不到 Java：${CFG_JAVA:-java}。\n\n请先在设置中填写可用的 Java 路径。"
+        return 0
+    fi
+    if ! loader=$(neoforge_choose_version "$mc"); then
+        ui_main_error "安装 NeoForge" "无法获取 Minecraft $mc 的 NeoForge 版本。\n该版本可能还没有 NeoForge 支持。"
+        return 0
+    fi
+
+    if [[ ! -f "$VERSIONS_DIR/$mc/$mc.json" || ! -f "$VERSIONS_DIR/$mc/.complete" ]]; then
+        ui_install_version_direct "$mc" || return 0
+    fi
+
+    if run_task "安装 NeoForge $loader" task_install_neoforge "$mc" "$loader"; then
+        id=$(neoforge_version_id "$loader")
+        if ! ui_version_installed "$id"; then
+            gui_error "安装 NeoForge" "NeoForge 安装任务已结束，但没有找到生成的版本。"
+            return 0
+        fi
+        CFG_SELECTED_VERSION=$id
+        if ! save_config; then
+            gui_error "安装 NeoForge" "NeoForge 已安装，但无法保存配置。"
+        fi
+    else
+        ui_task_error "安装 NeoForge 失败" "无法安装 NeoForge $loader（Minecraft $mc）。"
+    fi
+    return 0
+}
+
+# 微软账号入口：未登录时开始设备码登录；已登录时退出并切回离线账号。
+ui_account() {
+    local client_id
+
+    if ms_account_valid; then
+        if gui_yesno "微软账号" "当前已登录微软账号：$MS_ACC_NAME\n\n要退出微软账号并切换为离线账号吗？"; then
+            ms_account_clear
+            CFG_ACCOUNT_TYPE=offline
+            save_config || gui_error "保存失败" "已退出微软账号，但无法保存配置。"
+        fi
+        return 0
+    fi
+
+    if ! have curl; then
+        gui_error "微软账号登录" "微软账号登录需要 curl，请先安装 curl。"
+        return 0
+    fi
+
+    client_id=$(ms_client_id)
+    if ! valid_uuid "$client_id"; then
+        client_id=$(gui_input "微软账号登录" \
+            "请输入在 Microsoft Entra ID 注册的公共客户端 ID（应用 ID，UUID 格式）。\n应用需允许公共客户端设备代码流。" "") || return 0
+        client_id=${client_id//[[:space:]]/}
+        if ! valid_uuid "$client_id"; then
+            gui_error "客户端 ID 无效" "客户端 ID 必须是 UUID 格式。"
+            return 0
+        fi
+        CFG_MS_CLIENT_ID=$client_id
+        save_config || {
+            gui_error "保存失败" "无法保存微软客户端 ID。"
+            return 0
+        }
+    fi
+
+    if ! ms_request_device_code "$client_id"; then
+        ui_main_error "微软账号登录" "无法开始微软设备码登录。请检查网络和客户端 ID 配置。"
+        return 0
+    fi
+    if have xdg-open && [[ $GUI_BACKEND != tui ]]; then
+        xdg-open "$MS_VERIFICATION_URI" >/dev/null 2>&1 &
+    fi
+    if ! gui_yesno "微软账号登录" \
+        "浏览器已打开：$MS_VERIFICATION_URI\n\n请输入代码：$MS_USER_CODE\n\n完成浏览器中的登录后点击“确定”，启动器将等待授权结果。"; then
+        return 0
+    fi
+
+    if run_task "微软账号登录" task_ms_login_poll \
+        "$client_id" "$MS_DEVICE_CODE" "$MS_INTERVAL" "$MS_EXPIRES_IN"; then
+        CFG_ACCOUNT_TYPE=microsoft
+        if ! save_config; then
+            gui_error "保存失败" "微软账号已登录，但无法保存配置。"
+        fi
+    else
+        ui_task_error "微软账号登录失败" "未能完成微软账号登录。"
+    fi
+    return 0
+}
+
 # ---------------------------------------------------------------------------
 # 首次设置
 # ---------------------------------------------------------------------------
@@ -280,7 +404,7 @@ ui_first_run_zenity() {
     local out rc value
 
     out=$(zenity --forms --title="首次设置 - $APP_NAME" \
-        --text=$'欢迎使用 Bash Minecraft Launcher。\n这是一个离线启动器。\n\n请设置离线用户名和游戏内存；留空将使用 Player 和 2048 MB。' \
+        --text=$'欢迎使用 Bash Minecraft Launcher。\n\n请设置离线用户名和游戏内存；微软账号可在进入主界面后通过“微软账号”登录。\n留空将使用 Player 和 2048 MB。' \
         --add-entry="离线用户名（留空使用 Player）" \
         --add-entry="内存 MB（留空使用 2048）" \
         --separator=$'\x1f' --ok-label="开始使用" --cancel-label="跳过" \
@@ -371,11 +495,11 @@ _ui_game_dir_ok() {
 
 # 校验通过后统一写入配置。
 _ui_commit_settings() {
-    local new_user=$1 new_mem=$2 new_java=$3 new_dir=$4 new_threads=$5
+    local new_user=$1 new_mem=$2 new_java=$3 new_dir=$4 new_threads=$5 new_ms_client=$6
 
     if [[ $new_user == "$CFG_USERNAME" && $new_mem == "$CFG_MEMORY" &&
           $new_java == "$CFG_JAVA" && $new_dir == "$CFG_GAME_DIR" &&
-          $new_threads == "$CFG_THREADS" ]]; then
+          $new_threads == "$CFG_THREADS" && $new_ms_client == "$CFG_MS_CLIENT_ID" ]]; then
         return 0
     fi
 
@@ -383,6 +507,7 @@ _ui_commit_settings() {
     CFG_MEMORY=$new_mem
     CFG_JAVA=$new_java
     CFG_THREADS=$new_threads
+    CFG_MS_CLIENT_ID=$new_ms_client
     if [[ $new_dir != "$CFG_GAME_DIR" ]]; then
         CFG_GAME_DIR=$new_dir
         set_default_paths
@@ -400,9 +525,9 @@ _ui_commit_settings() {
 
 ui_settings_zenity() {
     local text out rc
-    local new_user new_mem new_java new_dir new_threads
+    local new_user new_mem new_java new_dir new_threads new_ms_client
 
-    text="当前设置"$'\n'"用户名：$CFG_USERNAME"$'\n'"内存：$CFG_MEMORY MB"$'\n'"Java：$CFG_JAVA"$'\n'"游戏目录：$CFG_GAME_DIR"$'\n'"并发下载数：$CFG_THREADS"$'\n\n'"只填写要修改的项目，留空表示保持不变。"
+    text="当前设置"$'\n'"账号：$(ms_account_display_name)"$'\n'"用户名（离线）：$CFG_USERNAME"$'\n'"内存：$CFG_MEMORY MB"$'\n'"Java：$CFG_JAVA"$'\n'"游戏目录：$CFG_GAME_DIR"$'\n'"并发下载数：$CFG_THREADS"$'\n'"微软客户端 ID：${CFG_MS_CLIENT_ID:-未设置}"$'\n\n'"只填写要修改的项目，留空表示保持不变。"
 
     out=$(zenity --forms --title="设置 - $APP_NAME" --text="$text" \
         --add-entry="新用户名（留空不变）" \
@@ -410,17 +535,19 @@ ui_settings_zenity() {
         --add-entry="新 Java 路径（留空不变）" \
         --add-entry="新游戏目录（留空不变）" \
         --add-entry="新并发下载数（留空不变）" \
+        --add-entry="新微软客户端 ID（留空不变）" \
         --separator=$'\x1f' --ok-label="保存" --cancel-label="取消" \
-        --width=720 2>/dev/null)
+        --width=760 2>/dev/null)
     rc=$?
     (( rc == 0 )) || return 0
 
-    ui_parse_fields 5 "$out"
+    ui_parse_fields 6 "$out"
     new_user=$(_ui_trim "${UI_FIELDS[0]}");   [[ -n $new_user ]] || new_user=$CFG_USERNAME
     new_mem=$(_ui_trim "${UI_FIELDS[1]}");     [[ -n $new_mem ]] || new_mem=$CFG_MEMORY
     new_java=$(_ui_trim "${UI_FIELDS[2]}");    [[ -n $new_java ]] || new_java=$CFG_JAVA
     new_dir=$(_ui_trim "${UI_FIELDS[3]}");     [[ -n $new_dir ]] || new_dir=$CFG_GAME_DIR
     new_threads=$(_ui_trim "${UI_FIELDS[4]}"); [[ -n $new_threads ]] || new_threads=$CFG_THREADS
+    new_ms_client=$(_ui_trim "${UI_FIELDS[5]}"); [[ -n $new_ms_client ]] || new_ms_client=$CFG_MS_CLIENT_ID
 
     if [[ $new_user != "$CFG_USERNAME" ]] && ! valid_username "$new_user"; then
         gui_error "用户名无效" "用户名只能包含字母、数字和下划线，长度 1-16。"
@@ -444,14 +571,18 @@ ui_settings_zenity() {
         gui_error "并发数无效" "请输入 1 到 16 之间的整数。"
         return 0
     fi
+    if [[ $new_ms_client != "$CFG_MS_CLIENT_ID" ]] && ! valid_uuid "$new_ms_client"; then
+        gui_error "微软客户端 ID 无效" "请输入 Azure 应用的客户端 ID（UUID 格式，例如 00000000-0000-0000-0000-000000000000）。"
+        return 0
+    fi
 
-    _ui_commit_settings "$new_user" "$new_mem" "$new_java" "$new_dir" "$new_threads"
+    _ui_commit_settings "$new_user" "$new_mem" "$new_java" "$new_dir" "$new_threads" "$new_ms_client"
     return 0
 }
 
 ui_settings_fallback() {
     local value
-    local new_user new_mem new_java new_dir new_threads
+    local new_user new_mem new_java new_dir new_threads new_ms_client
 
     value=$(gui_input "设置 - 用户名" "离线用户名（1-16 位字母、数字或下划线）：" "$CFG_USERNAME") || return 0
     new_user=$(_ui_trim "$value"); [[ -n $new_user ]] || new_user=$CFG_USERNAME
@@ -490,7 +621,14 @@ ui_settings_fallback() {
         return 0
     fi
 
-    _ui_commit_settings "$new_user" "$new_mem" "$new_java" "$new_dir" "$new_threads"
+    value=$(gui_input "设置 - 微软客户端 ID" "微软客户端 ID（Azure 应用 UUID，留空保持当前）：" "$CFG_MS_CLIENT_ID") || return 0
+    new_ms_client=$(_ui_trim "$value"); [[ -n $new_ms_client ]] || new_ms_client=$CFG_MS_CLIENT_ID
+    if [[ $new_ms_client != "$CFG_MS_CLIENT_ID" ]] && ! valid_uuid "$new_ms_client"; then
+        gui_error "微软客户端 ID 无效" "请输入 Azure 应用的客户端 ID（UUID 格式）。"
+        return 0
+    fi
+
+    _ui_commit_settings "$new_user" "$new_mem" "$new_java" "$new_dir" "$new_threads" "$new_ms_client"
     return 0
 }
 
@@ -506,37 +644,51 @@ ui_settings() {
 # Mod
 # ---------------------------------------------------------------------------
 
-# 选择一个已安装的 Fabric 版本作为 Mod 安装上下文。
-ui_mods_pick_fabric() {
-    local target="" rows id base
+ui_loader_label() {
+    case ${1:-} in
+        fabric)  printf 'Fabric' ;;
+        forge)   printf 'Forge' ;;
+        neoforge) printf 'NeoForge' ;;
+        *)       printf '原版' ;;
+    esac
+}
 
-    if [[ -n ${CFG_SELECTED_VERSION:-} ]] && is_fabric_version "$CFG_SELECTED_VERSION"; then
-        target=$CFG_SELECTED_VERSION
-    fi
-    if [[ -z $target ]]; then
-        rows=$(installed_fabric_versions | while IFS= read -r id; do
-            [[ -n $id ]] || continue
-            base=$(version_base "$id" 2>/dev/null || true)
-            printf '%s\t%s\n' "$id" "${base:-?}"
-        done)
-        if [[ -z $rows ]]; then
-            if gui_yesno "需要 Fabric" "安装 Mod 需要 Fabric Loader，但当前没有已安装的 Fabric 版本。\n\n现在安装 Fabric 吗？"; then
-                ui_install_fabric
-            fi
-            if [[ -n ${CFG_SELECTED_VERSION:-} ]] && is_fabric_version "$CFG_SELECTED_VERSION"; then
-                printf '%s' "$CFG_SELECTED_VERSION"
+# 选择 Mod 安装上下文，输出 "<版本>\t<加载器>\t<Minecraft版本>"。
+ui_mods_pick_context() {
+    local target="" loader="" mc="" rows="" id l base
+
+    if [[ -n ${CFG_SELECTED_VERSION:-} ]] && ui_version_installed "$CFG_SELECTED_VERSION"; then
+        l=$(version_loader "$CFG_SELECTED_VERSION")
+        if [[ $l != vanilla ]]; then
+            mc=$(version_base "$CFG_SELECTED_VERSION" 2>/dev/null || true)
+            if [[ -n $mc ]]; then
+                printf '%s\t%s\t%s' "$CFG_SELECTED_VERSION" "$l" "$mc"
                 return 0
             fi
-            return 1
-        fi
-        if ! target=$(printf '%s\n' "$rows" | gui_list "选择 Fabric 版本" \
-            "当前选择的版本不是 Fabric。\n选择用于确定 Mod 兼容性的 Fabric 版本（Mod 安装到共享的 mods 目录）：" \
-            "Fabric 版本" "Minecraft"); then
-            return 1
         fi
     fi
-    [[ -n $target ]] || return 1
-    printf '%s' "$target"
+
+    rows=$(while IFS= read -r id; do
+        [[ -n $id ]] || continue
+        l=$(version_loader "$id")
+        [[ $l == vanilla ]] && continue
+        base=$(version_base "$id" 2>/dev/null || true)
+        [[ -n $base ]] || continue
+        printf '%s\t%s\t%s\n' "$id" "$(ui_loader_label "$l")" "$base"
+    done < <(installed_versions))
+    if [[ -z $rows ]]; then
+        gui_info "安装 Mod" "还没有安装任何 Fabric、Forge 或 NeoForge 版本。\n\n请先从主界面安装一个加载器版本。"
+        return 1
+    fi
+    if ! target=$(printf '%s\n' "$rows" | gui_list "选择 Mod 加载器版本" \
+        "当前选择的版本不是 Fabric、Forge 或 NeoForge。\n选择用于确定 Mod 兼容性的版本（Mod 会安装到共享的 mods 目录）：" \
+        "版本" "加载器" "Minecraft"); then
+        return 1
+    fi
+    l=$(version_loader "$target") || return 1
+    mc=$(version_base "$target" 2>/dev/null || true)
+    [[ -n $mc && $l != vanilla ]] || return 1
+    printf '%s\t%s\t%s' "$target" "$l" "$mc"
     return 0
 }
 
@@ -550,11 +702,12 @@ ui_mod_install_run() {
 
 # 搜索 Mod 并直接安装与当前版本兼容的最新版本（以及必需依赖）。
 ui_mods_search_install() {
-    local mc=$1 query tmp project n
+    local mc=$1 loader=${2:-fabric} query tmp project n label
 
+    label=$(ui_loader_label "$loader")
     query=$(gui_input "安装 Mod" "输入 Modrinth 搜索关键词（留空浏览热门 Mod）：" "") || return 0
     tmp="$CACHE_DIR/.mod-search-ui.$$.$RANDOM.json"
-    if ! modrinth_search "$query" "$mc" "fabric" "$tmp" 20; then
+    if ! modrinth_search "$query" "$mc" "$loader" "$tmp" 20; then
         rm -f -- "$tmp"
         ui_main_error "搜索失败" "无法从 Modrinth 搜索 Mod。请检查网络连接。"
         return 0
@@ -562,34 +715,42 @@ ui_mods_search_install() {
     n=$(json_len /hits) || n=0
     if (( n == 0 )); then
         rm -f -- "$tmp"
-        gui_info "没有结果" "没有找到兼容 Minecraft $mc / Fabric 的 Mod。"
+        gui_info "没有结果" "没有找到兼容 Minecraft $mc / $label 的 Mod。"
         return 0
     fi
     if ! project=$(modrinth_search_rows | gui_list "安装 Mod - 搜索结果" \
-        "Minecraft $mc · Fabric · 共 $n 条结果\n选中一个 Mod，将自动安装最新兼容版本及必需依赖。" \
+        "Minecraft $mc · $label · 共 $n 条结果\n选中一个 Mod，将自动安装最新兼容版本及必需依赖。" \
         "项目 ID" "名称" "作者" "下载量" "简介"); then
         rm -f -- "$tmp"
         return 0
     fi
     rm -f -- "$tmp"
-    ui_mod_install_run "$project" "$mc" "fabric"
+    ui_mod_install_run "$project" "$mc" "$loader"
     return 0
 }
 
 ui_mods_install_direct() {
-    local target mc
-    target=$(ui_mods_pick_fabric) || return 0
-    mc=$(version_base "$target" 2>/dev/null || true)
-    if [[ -z $mc ]]; then
-        gui_error "安装 Mod" "无法确定版本 $target 对应的 Minecraft 版本。"
+    local ctx target loader mc
+    ctx=$(ui_mods_pick_context) || return 0
+    IFS=$'\t' read -r target loader mc <<<"$ctx"
+    if [[ -z $loader || -z $mc ]]; then
+        gui_error "安装 Mod" "无法确定可用的加载器版本。"
         return 0
     fi
-    ui_mods_search_install "$mc"
+    ui_mods_search_install "$mc" "$loader"
     return 0
 }
 
 ui_mods_install_local() {
-    local file base
+    local ctx target loader mc file base label
+    ctx=$(ui_mods_pick_context) || return 0
+    IFS=$'\t' read -r target loader mc <<<"$ctx"
+    if [[ -z $loader ]]; then
+        gui_error "本地安装 Mod" "无法确定 Mod 加载器版本。"
+        return 0
+    fi
+    label=$(ui_loader_label "$loader")
+
     file=$(gui_file_open "本地安装 Mod" "${HOME}/Downloads") || return 0
     [[ -n $file ]] || return 0
     base=$(sanitize_filename "$file") || {
@@ -599,8 +760,8 @@ ui_mods_install_local() {
     if [[ -e "$MODS_DIR/$base" ]]; then
         gui_yesno "覆盖 Mod" "mods 目录中已存在 $base。\n\n要覆盖它吗？" || return 0
     fi
-    if ! run_task "安装本地 Mod" task_mods_install_local "$file"; then
-        ui_task_error "Mod 安装失败" "无法安装本地 Mod：$base\n\n仅支持包含 fabric.mod.json 的 Fabric Mod。"
+    if ! run_task "安装本地 Mod" task_mods_install_local "$file" "$loader"; then
+        ui_task_error "Mod 安装失败" "无法安装本地 Mod：$base\n\n请确认它是 $label Mod。"
     fi
     return 0
 }
@@ -665,8 +826,25 @@ ui_logs() {
 # ---------------------------------------------------------------------------
 
 # 已安装版本和全部功能入口都放在同一个列表里，不再有“更多功能”二级菜单。
+_ui_home_height() {
+    local total=$(( 11 + ${#DASH_LABELS[@]} ))
+    local h=$(( 264 + total * 32 )) maxh=820 dims sy
+    (( h < 600 )) && h=600
+    if have xdpyinfo; then
+        dims=$(xdpyinfo 2>/dev/null | awk '/dimensions:/ {print $2; exit}')
+        sy=${dims#*x}
+        if [[ $sy =~ ^[0-9]+$ ]] && (( sy > 0 )); then
+            maxh=$(( sy - 80 ))
+            (( maxh < 480 )) && maxh=480
+        fi
+    fi
+    (( h > maxh )) && h=$maxh
+    printf '%s' "$h"
+}
+
 ui_launcher_home() {
-    local rows choice i id label
+    local rows choice i id label account_line account_desc
+    local home_height old_height
 
     while :; do
         ui_build_version_choices
@@ -686,16 +864,34 @@ ui_launcher_home() {
             rows+="下载/安装游戏"$'\t'"从 Mojang 下载版本、补全文件或切换版本"$'\n'
         fi
         rows+="安装Fabric"$'\t'"自动使用最新稳定版 Loader"$'\n'
+        rows+="安装Forge"$'\t'"自动使用最新推荐版 Forge"$'\n'
+        rows+="安装NeoForge"$'\t'"自动使用最新 NeoForge（可能为 beta）"$'\n'
         rows+="安装Mod"$'\t'"在 Modrinth 搜索并安装（自动依赖）"$'\n'
-        rows+="本地安装Mod"$'\t'"选择 Fabric Mod 的 .jar 文件"$'\n'
+        rows+="本地安装Mod"$'\t'"选择对应加载器的 Mod .jar 文件"$'\n'
         rows+="管理Mod"$'\t'"查看或删除已安装的 Mod"$'\n'
-        rows+="设置"$'\t'"用户名、内存、Java、游戏目录"$'\n'
+        if ms_account_valid; then
+            account_desc="已登录：$MS_ACC_NAME（点击退出）"
+        elif [[ ${CFG_ACCOUNT_TYPE:-offline} == microsoft ]]; then
+            account_desc="登录已失效，点击重新登录"
+        else
+            account_desc="使用微软账号登录"
+        fi
+        rows+="微软账号"$'\t'"$account_desc"$'\n'
+        rows+="设置"$'\t'"用户名、内存、Java、游戏目录、微软客户端 ID"$'\n'
         rows+="查看日志"$'\t'"任务、游戏与启动器日志"$'\n'
         rows+="退出"$'\t'"关闭启动器"$'\n'
 
+        account_line=$(ms_account_display_name)
+        home_height=$(_ui_home_height)
+        old_height=$GUI_LIST_HEIGHT
+        GUI_LIST_HEIGHT=$home_height
         choice=$(printf '%s' "$rows" | gui_list "启动器" \
-            "离线账号：$CFG_USERNAME    内存：$CFG_MEMORY MB\n选择要启动的版本，或直接选择功能入口：" \
-            "操作" "说明") || return 0
+            "账号：$account_line    内存：$CFG_MEMORY MB\n选择要启动的版本，或直接选择功能入口：" \
+            "操作" "说明") || {
+            GUI_LIST_HEIGHT=$old_height
+            return 0
+        }
+        GUI_LIST_HEIGHT=$old_height
 
         if [[ $choice == 启动游戏：* ]]; then
             label=${choice#启动游戏：}
@@ -712,9 +908,12 @@ ui_launcher_home() {
         case $choice in
             下载/安装游戏) ui_download_direct ;;
             安装Fabric) ui_install_fabric ;;
+            安装Forge) ui_install_forge ;;
+            安装NeoForge) ui_install_neoforge ;;
             安装Mod) ui_mods_install_direct ;;
             本地安装Mod) ui_mods_install_local ;;
             管理Mod) ui_mods_manage ;;
+            微软账号) ui_account ;;
             设置) ui_settings ;;
             查看日志) ui_logs ;;
             退出|"") return 0 ;;

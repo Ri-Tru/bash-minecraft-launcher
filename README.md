@@ -1,28 +1,29 @@
 # Bash Minecraft Launcher
 
-一个用 **纯 Bash** 编写的 Minecraft 启动器，带图形界面，支持从 Mojang 官方下载版本、启动游戏、安装 Fabric Loader、在 Modrinth 搜索并安装 Mod。
+一个用 **纯 Bash** 编写的 Minecraft 启动器，带图形界面，支持从 Mojang 官方下载版本、启动游戏、安装 Fabric / Forge / NeoForge、在 Modrinth 搜索并安装 Mod，以及离线账号和微软账号登录。
 
 不依赖 Python、Node.js、Java 启动器框架或 `jq`。JSON 由仓库内的一个 awk 脚本解析，界面使用系统已有的对话框工具（zenity / yad / kdialog）。
 
-界面参考 HMCL / PCL 的布局：主界面直接列出已安装版本和全部功能入口（下载、Fabric、Mod、设置、日志等），不设“更多功能”二级菜单；只有必须选择版本、搜索 Mod 或编辑设置时才打开对话框。
+界面参考 HMCL / PCL 的布局：主界面直接列出已安装版本和全部功能入口（下载、Fabric、Forge、NeoForge、Mod、账号、设置、日志等），不设“更多功能”二级菜单；只有必须选择版本、搜索 Mod 或编辑设置时才打开对话框。
 
 ![主界面](docs/screenshots/main-menu.png)
 
 ## 功能
 
-- **单页启动台**：已安装版本（点击即启动）与下载、Fabric、Mod、设置、日志等入口全部放在主界面，启动成功后自动关闭启动器
-- **更少步骤**：下载/安装版本、Fabric 和 Mod 都直接执行，不再弹确认框和成功提示框
+- **单页启动台**：已安装版本（点击即启动）与下载、Fabric、Forge、NeoForge、Mod、微软账号、设置、日志等入口全部放在主界面，启动成功后自动关闭启动器
+- **更少步骤**：下载/安装版本、Fabric、Forge、NeoForge 和 Mod 都直接执行，不再弹确认框和成功提示框
 - **图形界面**：启动台、版本列表、单页设置、Mod 搜索、安装进度、日志查看
 - **游戏下载**：读取 Mojang 官方版本清单，下载客户端、依赖库、资源索引与全部资源对象
 - **完整性校验**：客户端/依赖库/资源按 SHA1 校验，失败自动重试；已存在的有效文件会跳过
-- **启动游戏**：支持版本继承（Fabric Profile）、library rules、旧版 natives 解压、旧版 `minecraftArguments`
-- **离线账号**：按 Java `UUID.nameUUIDFromBytes("OfflinePlayer:" + name)` 规则生成离线 UUID
-- **Fabric Loader**：从 Fabric Meta 自动选择最新稳定版 Loader，原版未安装时先自动下载原版
-- **Mod 安装**：Modrinth 搜索、按 MC 版本与 Fabric 筛选、自动解析必需依赖；同一 Mod 升级时清理旧版本 JAR
-- **本地 Mod**：选择 `.jar` 复制到 `mods/`，会检查是否包含 `fabric.mod.json`
+- **启动游戏**：支持版本继承（Fabric/Forge/NeoForge Profile）、library rules、旧版 natives 解压、旧版 `minecraftArguments`
+- **三种 Mod 加载器**：Fabric、Forge、NeoForge 都可从主界面直接安装；未安装原版时先自动下载原版
+- **微软账号**：Microsoft OAuth 设备码登录 -> Xbox Live -> XSTS -> Minecraft Services -> 正版档案；令牌按需刷新，启动时使用 `msa` 账号参数
+- **离线账号**：继续支持离线用户名与离线 UUID（`OfflinePlayer:<name>`）
+- **Mod 安装**：Modrinth 搜索，按 MC 版本和当前加载器（Fabric/Forge/NeoForge）筛选，自动解析必需依赖；同一 Mod 升级时清理旧版本 JAR
+- **本地 Mod**：按当前加载器检查对应元数据（`fabric.mod.json`、`META-INF/mods.toml` 等）后复制到 `mods/`
 - **Mod 管理**：列出、删除已安装 JAR
-- **日志**：任务日志、游戏日志、启动器日志；启动失败时在错误框中显示日志尾部
-- **终端回退**：没有图形环境时可用 `--backend tui`；CLI 提供 `install / fabric / launch / mods / status`
+- **日志**：任务日志、游戏日志、启动器日志；启动失败时在错误框中显示日志尾部；日志和调试命令文件会隐藏 Microsoft 访问令牌
+- **终端回退**：没有图形环境时可用 `--backend tui`；CLI 提供 `install / fabric / forge / neoforge / launch / mods / account / status`
 
 ## 截图
 
@@ -35,13 +36,15 @@
 | 依赖 | 是否必需 | 说明 |
 | --- | --- | --- |
 | Bash ≥ 4.3 | 必需 | 使用了关联数组、`wait -n` 等特性 |
-| curl 或 wget | 必需 | 所有网络请求；文件下载二者任选其一 |
-| Java | 启动时必需 | 需要满足所选版本的 Java 主版本要求（由版本 JSON 决定） |
+| curl 或 wget | 必需 | 文件下载二者任选其一；微软账号登录、OAuth/JSON API 请求必须使用 curl |
+| Java | 启动与加载器安装必需 | 运行游戏以及 Forge/NeoForge 无界面安装器；需要满足基础版本的 Java 要求 |
 | zenity / yad / kdialog | 图形界面必需 | 启动器会自动检测。主界面是通用列表，所有后端都可用；单页设置和首次设置使用 zenity 4.x 的 `--forms`，旧版 zenity、yad、kdialog 和 TUI 会改为逐项输入 |
-| unzip 或 jar | 部分旧版本/本地 Mod 检查需要 | 旧版 natives 解压需要；现代版本直接从 classpath 加载本地库，通常不需要解压 |
+| unzip、jar | 部分功能需要 | 旧版 natives 解压、本地 Mod 元数据检查需要 unzip 或 jar；NeoForge 官方 Maven 不可用时的安装器镜像回退需要两者 |
 | awk、sed、grep、sha1sum、md5sum | 必需 | 常见的 POSIX/系统工具 |
 
 项目**不使用** `jq`、Python、Node.js、Java 启动器库或任何需要编译的组件。想要图形界面就必须有某种对话框工具，这是唯一无法用 Bash 自己绘制的部分。
+
+> **微软账号说明**：本项目不内置 Microsoft OAuth 客户端 ID。你需要在 Microsoft Entra ID 注册一个公共客户端应用（允许设备代码流），然后在启动器设置中填写它的“应用程序(客户端) ID”。详细步骤见下文“微软账号”一节。
 
 ### 安装与启动
 
@@ -59,7 +62,7 @@ chmod +x minecraft-launcher.sh
 
 首次启动只弹出一个表单，填好离线用户名和内存（可留空使用默认值）后进入主界面。
 
-主界面把已安装版本（点击即启动）和 **下载/安装游戏、安装Fabric、安装Mod、本地安装Mod、管理Mod、设置、查看日志、退出** 全部列在同一个列表里；选中后按“确定”或双击即可，不再需要“更多功能”这类二级菜单。点击 **退出** 或关闭窗口即可退出。
+主界面把已安装版本（点击即启动）和 **下载/安装游戏、安装Fabric、安装Forge、安装NeoForge、安装Mod、本地安装Mod、管理Mod、微软账号、设置、查看日志、退出** 全部列在同一个列表里；选中后按“确定”或双击即可，不再需要“更多功能”这类二级菜单。窗口高度会根据条目数自动调整，屏幕较矮时列表可滚动。点击 **退出** 或关闭窗口即可退出。
 
 > 提示：在 Wayland 桌面上，zenity 使用原生 Wayland 窗口；如果是在自动化截屏/X11 测试环境（如 Xvfb）里运行，需要设置 `GDK_BACKEND=x11`。
 
@@ -109,27 +112,84 @@ chmod +x minecraft-launcher.sh
 
 需要指定 Loader 版本时，可以使用命令行 `fabric <Minecraft版本> <Loader版本>`。Fabric 的 Profile 保存为 `versions/fabric-loader-<loader>-<mc>/`。
 
-### 4. 主界面 → Mod
+### 4. 主界面 → 安装 Forge
 
-- **安装Mod**：选择主界面的“安装Mod”，输入关键词（留空浏览热门 Mod）；搜索结果已按当前 Minecraft 版本和 Fabric 过滤。选中项目后会直接安装最新兼容版本，并递归安装所有 `required` 依赖，不再弹出版本选择列表。
-- **本地安装Mod**：选择主界面的“本地安装Mod”，选择 `.jar`；必须包含 `fabric.mod.json`，否则会拒绝。
+选择主界面的 **安装Forge**，再选择 Minecraft 版本：
+
+- 从 Forge 官方 `promotions_slim.json` 中选择该 Minecraft 版本的 `recommended`；没有 `recommended` 时使用 `latest`
+- 原版未安装时先自动下载原版
+- 下载 Forge 安装器，创建最小 `launcher_profiles.json`（若不存在），以 `java -jar installer.jar --installClient <游戏目录>` 无界面安装
+- 安装器生成的版本 ID 为 `<mc>-forge-<forge版本>`，安装完成后自动设为当前版本并返回主界面
+- 需要安装器 Java 满足基础版本要求；很旧的 Forge 版本可能需要 Java 8，使用不兼容的 Java 时安装器会失败，错误框会显示日志尾部
+
+需要指定 Forge 版本时使用命令行 `forge <Minecraft版本> <Forge版本>`。
+
+### 5. 主界面 → 安装 NeoForge
+
+选择主界面的 **安装NeoForge**，再选择 Minecraft 版本：
+
+- NeoForge 版本按 Minecraft 版本映射：`1.21.4` → `21.4.x`、`1.21` → `21.0.x`，新的年份版本 `26.4.1` → `26.4.1.x`
+- 优先使用最新稳定版；没有稳定版时使用最新 beta（例如 Minecraft 26.4.1 使用 `26.4.1.3-beta`）；忽略 alpha 与 snapshot
+- 原版未安装时先自动下载原版；安装器生成 `neoforge-<版本>`，并自动设为当前版本
+- 优先从官方 Maven 下载；官方 Maven 不可用时回退到 `neoforged.forgecdn.net`，并通过 `unzip`、`jar` 把安装器内的下载地址替换为镜像地址后重试
+
+NeoForge 的现代 Maven 构件从 Minecraft 1.20.2 开始；1.20.1 的 NeoForge 属于旧构件，不在当前支持范围内。需要指定版本时使用命令行 `neoforge <Minecraft版本> <NeoForge版本>`。
+
+### 6. 主界面 → Mod
+
+- **安装Mod**：选择主界面的“安装Mod”，输入关键词（留空浏览热门 Mod）；搜索结果已按当前 Minecraft 版本和加载器过滤。选中项目后会直接安装最新兼容版本，并递归安装所有 `required` 依赖，不再弹出版本选择列表。
+- **本地安装Mod**：选择主界面的“本地安装Mod”，选择 `.jar`。Fabric 检查 `fabric.mod.json`，Forge 检查 `META-INF/mods.toml` 或 `mcmod.info`，NeoForge 检查 `META-INF/neoforge.mods.toml` 或 `META-INF/mods.toml`。
 - **管理Mod**：选择主界面的“管理Mod”，列出 `mods/*.jar`，选中并确认后删除。
 
 Mod 安装到 `<游戏目录>/mods/`。Modrinth 安装的项目记录在 `mods/.installed.tsv`，用于升级时删除同一项目的旧版本 JAR；本地安装的 Mod 不写入该清单。
 
-Mod 安装的兼容性上下文来自当前选择的 Fabric 版本。如果主界面当前版本不是 Fabric，会先让你选择一个已安装的 Fabric 版本（不会修改主界面的当前版本）；如果还没有 Fabric，会询问是否现在安装。
+Mod 安装的兼容性上下文来自当前加载器版本：当前版本是 Fabric/Forge/NeoForge 时直接使用它；当前版本是原版时，会让你选择一个已安装的加载器版本（同时显示加载器类型和 Minecraft 版本，不会修改主界面的当前版本）。如果还没有任何加载器版本，会提示先从主界面安装 Fabric、Forge 或 NeoForge。
 
-### 5. 主界面 → 设置
+### 7. 主界面 → 微软账号
 
-设置是一个单页表单：顶部显示当前值，下面五个输入框 **只填写要修改的项目，留空保持不变**，点击“保存”即可：
+> 微软账号登录需要**你自己拥有一个经 Mojang 审核通过的 Azure 应用客户端 ID**。本项目不内置客户端 ID；仅完成 Azure 注册而不提交 Minecraft App ID 审核时，登录通常会在 Minecraft Services 阶段返回 `403 Invalid app registration`。
+
+#### 准备 Azure 客户端 ID
+
+1. 在 [Microsoft Azure Portal](https://portal.azure.com/) 打开 **Microsoft Entra ID → 应用注册 → 新注册**；
+2. 账户类型选择包含“个人 Microsoft 账户”的选项；设备码流程不需要重定向 URI；
+3. 在应用的 **身份验证** 中把“允许公共客户端流”设为 **是**；不需要客户端密码；
+4. 记录 **应用程序(客户端) ID**（UUID）；
+5. 按 Mojang 的 App ID 审核流程提交该客户端 ID（参考入口：<https://aka.ms/mce-reviewappid>），等待通过后再使用。未通过审核时，微软 OAuth 可能成功，但 `login_with_xbox` 会返回 `403 Invalid app registration`。
+
+#### 在启动器中登录
+
+1. 在主界面选择 **设置**，把客户端 ID 填入“新微软客户端 ID”并保存；或者第一次点击 **微软账号** 时按提示输入；
+2. 在主界面选择 **微软账号**；
+3. 启动器会请求设备码、打开浏览器（若系统支持 `xdg-open`），并在确认框中显示要输入的代码；在浏览器完成登录后点击“确定”，启动器开始轮询授权结果；
+4. 登录成功后账号文件保存到 `<数据目录>/accounts/microsoft.conf`（权限 600），主界面账号变为“名称（微软）”；点击 **微软账号** 可退出并切回离线账号。
+
+OAuth 使用 `consumers` 租户和 `XboxLive.signin offline_access` 范围，随后依次调用 Xbox Live、XSTS、Minecraft Services 和 Minecraft 档案接口。Minecraft 访问令牌过期前会在启动时自动用 refresh token 刷新；游戏启动参数使用 `msa` 账号类型。启动命令日志和调试文件会把 `accessToken` / `session` 替换为 `<redacted>`。
+
+#### 命令行账号操作
+
+```bash
+./minecraft-launcher.sh account login <Azure客户端ID>
+./minecraft-launcher.sh account status
+./minecraft-launcher.sh account offline
+./minecraft-launcher.sh account microsoft
+./minecraft-launcher.sh account logout
+```
+
+`account offline` 只切换账号类型，保留本地微软令牌；`account microsoft` 可切回已保存的账号；`account logout` 才会删除令牌。
+
+### 8. 主界面 → 设置
+
+设置是一个单页表单：顶部显示当前值，下面六个输入框 **只填写要修改的项目，留空保持不变**，点击“保存”即可：
 
 | 设置 | 说明 |
 | --- | --- |
-| 用户名 | 离线账号，1-16 位字母、数字或下划线 |
+| 用户名 | 离线账号，1-16 位字母、数字或下划线（使用微软账号时不生效） |
 | 内存 | 512-65536 MB，传给 JVM 的 `-Xms` / `-Xmx` |
 | Java 路径 | `java` 或可执行文件绝对路径；修改时会检查是否可运行 |
 | 游戏目录 | 绝对路径；可以指向已有的 `.minecraft` 目录（不会自动搬移旧目录数据） |
 | 并发下载数 | 1-16，默认 8 |
+| 微软客户端 ID | Azure 公共客户端应用的 UUID；用于微软账号登录 |
 
 主界面的 **查看日志** 入口提供最近任务日志、最近游戏日志、启动器日志和打开日志目录。
 
@@ -141,6 +201,7 @@ Mod 安装的兼容性上下文来自当前选择的 Fabric 版本。如果主�
 | 游戏目录 | `<数据目录>/minecraft` | 设置中修改 |
 | 配置文件 | `${XDG_CONFIG_HOME:-~/.config}/bash-minecraft-launcher/config` | 环境变量 `MC_LAUNCHER_CONFIG` |
 | 日志目录 | `<数据目录>/logs` | — |
+| 微软账号令牌 | `<数据目录>/accounts/microsoft.conf`（权限 600） | — |
 
 配置文件是简单的 `key=value` 文本；启动器读取时不会 `source` 它。
 
@@ -152,11 +213,19 @@ Mod 安装的兼容性上下文来自当前选择的 Fabric 版本。如果主�
 gui                                      打开图形界面（默认）
 install <Minecraft版本>                  下载/补全版本并设为当前版本
 fabric <Minecraft版本> [Loader版本]      安装 Fabric（省略 Loader 取最新稳定版）
+forge <Minecraft版本> [Forge版本]        安装 Forge（省略版本取 recommended/latest）
+neoforge <Minecraft版本> [NeoForge版本]  安装 NeoForge（省略版本取最新稳定/beta）
 launch <版本号> [--dry-run]              启动版本；--dry-run 只生成命令文件
-mods search <MC版本> <关键词...>         在 Modrinth 搜索兼容的 Fabric Mod
-mods install <项目ID或slug> <MC版本> [版本ID]
+mods search <MC版本> <关键词...> [--loader fabric|forge|neoforge]
+                                          在 Modrinth 搜索兼容的 Mod
+mods install <项目ID或slug> <MC版本> [版本ID] [--loader fabric|forge|neoforge]
                                           安装 Mod 及必需依赖
 mods list                                列出 mods 目录中的 JAR
+account status                           查看当前账号
+account login [客户端ID]                 微软设备码登录（需已通过 Mojang 审核的 Azure 客户端 ID）
+account offline                          切换为离线账号
+account microsoft                        切换回已保存的微软账号
+account logout                           删除本地微软令牌并切换为离线账号
 status                                   查看配置与已安装版本
 ```
 
@@ -169,17 +238,31 @@ status                                   查看配置与已安装版本
 # 为 1.21.4 安装 Fabric 最新稳定版
 ./minecraft-launcher.sh fabric 1.21.4
 
+# 为 1.21.4 安装 Forge recommended 版本
+./minecraft-launcher.sh forge 1.21.4
+
+# 为 1.21.4 安装 NeoForge
+./minecraft-launcher.sh neoforge 1.21.4
+
 # 搜索 Sodium
 ./minecraft-launcher.sh mods search 1.21.4 sodium
 
 # 安装 Iris（会自动安装依赖 Sodium）
 ./minecraft-launcher.sh mods install YL57xq9U 1.21.4
 
+# 搜索或安装 Forge Mod
+./minecraft-launcher.sh mods search 1.21.4 jei --loader forge
+./minecraft-launcher.sh mods install <项目ID> 1.21.4 --loader forge
+
+# 微软账号登录（客户端 ID 必须先通过 Mojang 的 App ID 审核）
+./minecraft-launcher.sh account login 00000000-0000-0000-0000-000000000000
+./minecraft-launcher.sh account status
+
 # 生成 Fabric 启动命令但不启动游戏
 ./minecraft-launcher.sh launch fabric-loader-0.16.14-1.21.4 --dry-run
 ```
 
-CLI 命令默认使用终端进度输出；如果加 `--backend zenity` 等参数，也可以让 CLI 任务使用图形进度窗口。CLI 不会运行首次设置向导，未配置时使用默认值（用户名 `Player`、内存 `2048` 等）并在首次保存时写入配置。
+CLI 命令默认使用终端进度输出；如果加 `--backend zenity` 等参数，也可以让 CLI 任务使用图形进度窗口。CLI 不会运行首次设置向导，未配置时使用默认值（用户名 `Player`、内存 `2048` 等）并在首次保存时写入配置。`account login` 打印设备码后会在终端等待；在浏览器完成登录即可。示例中的客户端 ID 只是格式占位符，必须替换为真实且已审核通过的 ID。
 
 ## 已验证环境
 
@@ -190,21 +273,27 @@ CLI 命令默认使用终端进度输出；如果加 `--backend zenity` 等参�
 - 从 Modrinth 安装 Iris Shaders `1.12.5+26.4.1`：自动解析并安装必需依赖 Sodium `0.9.4+mc26.4`，`mods/.installed.tsv` 记录完整
 - 安装并升级 Fabric API（`0.169.5+26.4.1` → `0.170.0+26.4.1`）：旧版本 JAR 自动移除，清单更新
 - 使用 Fabric Profile 启动游戏：游戏窗口正常出现，日志确认 Fabric Loader 与 Iris、Sodium、Fabric API 等 Mod 完成加载
-- 本轮界面重构后在 Xvfb 中验证：主界面同一个列表展示已安装版本与全部功能入口、直接进入设置/版本列表、单页设置保存、版本列表与已安装版本快速切换、首次设置单表单、进度窗口
+- Forge `26.4.1-68.0.1`：安装器任务实际执行成功，生成 `26.4.1-forge-68.0.1`；dry-run 启动命令包含 `ForgeBootstrap` 与 `--launchTarget forge_client`
+- NeoForge `26.4.1.3-beta`：官方 Maven 不可达时自动使用镜像并修补安装器，实际安装成功并生成 `neoforge-26.4.1.3-beta`；dry-run 命令包含 `net.neoforged.fml.startup.Client` 和 NeoForge 参数
+- 微软账号：设备码请求实际到达 Microsoft 端点，错误客户端 ID 能被正确识别并记录；账号文件、离线/微软启动凭据、占位符、日志令牌脱敏与命令行 dry-run 通过离线/本地测试。**由于测试环境没有已通过 Mojang 审核的 Azure 客户端 ID 和可用的 Minecraft 账号，未完成一次真实成功登录**
+- 在 Xvfb 中验证：主界面同一列表展示已安装版本、Forge/NeoForge 与微软账号等全部入口；单页设置新增微软客户端 ID 并可保存；版本列表、首次设置单表单、进度窗口
 - 验证了“搜索 Mod → 选中 → 自动安装最新兼容版本（含依赖）→ 自动返回启动台”的新流程，全程没有版本选择框和成功弹窗
 - 用一个假 Java 和最小版本验证了“主界面 → 版本启动项 → 成功后启动器自动退出”的调用链，假 Java 收到的用户名、版本和 classpath 参数正确
-- `tests/run.sh` 的 56 项离线测试覆盖 JSON 解析、Unicode 转义、URL 编码、UUID 算法、路径安全、library rules、版本继承、启动命令生成等
+- `tests/run.sh` 的 101 项离线测试覆盖 JSON 解析、Unicode 转义、URL 编码、UUID 算法、路径安全、library rules、版本继承、启动命令生成、Forge/NeoForge 版本选择、加载器识别、微软账号存储/凭据/日志脱敏等
 
 对 x86_64 Linux 之外的平台，代码里有 `osx` / `windows` 的规则映射，但未做完整验证。
 
 ## 已知限制
 
-- **只支持离线账号**，没有 Microsoft OAuth 登录；在线模式（online-mode）服务器无法用该账号进入。客户端会使用类似 `Player` 的离线用户名。
-- **Mod 加载器只支持 Fabric**；不安装 Forge、NeoForge、Quilt。本地 Mod 仅接受带 `fabric.mod.json` 的 JAR。
-- 图形界面的“安装Fabric”固定使用最新稳定版 Loader；需要指定 Loader 时使用 CLI。图形界面的“安装Mod”固定安装最新兼容版本；需要指定 Mod 版本时使用 CLI。
+- **微软账号不内置客户端 ID**。你提供的 Azure 公共客户端 ID 还必须通过 Mojang 的 App ID 审核；否则会在 Minecraft Services 登录阶段收到 `403 Invalid app registration`。微软登录需要 curl。
+- 微软账号登录流程已实现并验证了请求/错误处理/本地凭据部分；由于没有已审核客户端 ID 和可用账号，本次未完成真实成功登录的端到端验证。
+- **Mod 加载器支持 Fabric、Forge、NeoForge**，不支持 Quilt。不同加载器的 Mod 共用 `mods/` 目录，不能混用；需要隔离时切换游戏目录。
+- 图形界面的“安装Fabric/Forge/NeoForge”固定使用各自的最新版本策略；需要指定 Loader 版本时使用 CLI。图形界面的“安装Mod”固定安装最新兼容版本；需要指定 Mod 版本时使用 CLI。
+- NeoForge 仅支持现代 Maven 构件（Minecraft 1.20.2 及以上）；不处理 1.20.1 的旧 NeoForge 构件。Forge/NeoForge 安装器可能需要特定 Java 版本；极旧 Forge 版本可能使用不同的版本 ID 命名。
+- 本次 Forge/NeoForge 验证使用了最小原版 JSON（未下载完整资源文件），已验证安装器实际执行与 dry-run 启动命令生成；没有在测试环境中完成带完整资源包的 Forge/NeoForge 实际入游。
 - **启动成功后启动器会自动退出**，避免抢走游戏窗口的焦点；如果还想继续安装 Mod 或切换版本，需要重新打开启动器。
 - Mod 搜索和依赖解析只使用 Modrinth API；不访问 CurseForge。
-- 所有版本共用同一个游戏目录和 `mods/`。不同 Minecraft 版本可能会因为共用 Mod 产生冲突；需要隔离时请在设置里切换到另一个游戏目录。
+- 所有版本共用同一个游戏目录和 `mods/`。不同 Minecraft 版本/加载器可能因为共用 Mod 产生冲突；需要隔离时请在设置里切换到另一个游戏目录。
 - 不自动下载 Java。启动前会检查已安装 Java 的主版本并给出错误提示；旧版 Minecraft 在新 Java 上可能无法运行，需要在设置中指定对应 Java。
 - 不实现自定义分辨率、demo、快捷加入（quick play）等 feature 参数；这些 feature 规则按 `false` 处理。
 - 版本 JSON 的 `jar` 字段（部分 Forge/第三方 Profile 用来指向另一个客户端 JAR）没有做特殊处理；Fabric Profile 不使用该字段。
@@ -225,6 +314,9 @@ tests/run.sh
 - 路径穿越/绝对路径拒绝、用户名与版本号校验
 - os / feature 规则、版本继承、library 的 artifact / natives / classifier 处理
 - 启动命令生成、占位符替换、JVM 参数合并
+- Forge `recommended/latest` 选择、NeoForge 版本前缀映射与稳定/beta 选择
+- Fabric / Forge / NeoForge / 原版版本识别
+- 微软账号文件权限与读写、离线/微软启动凭据、占位符替换、命令日志令牌脱敏、配置项读回
 
 ## 项目结构
 
@@ -232,21 +324,25 @@ tests/run.sh
 minecraft-launcher.sh     入口：参数解析、CLI、GUI 主循环启动
 lib/
 ├── common.sh             配置、日志、网络下载池、哈希、UUID、JSON 读取封装
+├── ms.sh                 微软设备码登录、Xbox/XSTS/Minecraft 交换、令牌刷新与账号存储
 ├── json.awk              极简 JSON → JSON Pointer 扁平表解析器（awk）
-├── game.sh               版本清单、依赖收集、安装、natives、启动
+├── game.sh               版本清单、依赖收集、加载器识别、natives、启动
+├── loaders.sh            Forge/NeoForge 版本探测、安装器执行与镜像回退
 ├── fabric.sh             Fabric Meta 与 Profile 安装
 ├── mods.sh               Modrinth 搜索/版本/依赖解析/安装、本地 Mod 管理
 ├── gui.sh                zenity / yad / kdialog / TUI 对话框与进度窗口
 └── ui.sh                 启动台、版本列表、单页设置、Mod 与日志工作流
 tests/
 ├── run.sh                离线单元/集成测试
-└── fixtures/             最小版本 JSON、Fabric Profile、JSON 解析样例
+└── fixtures/             最小版本 JSON、Fabric Profile、Forge/NeoForge 元数据样例
 docs/screenshots/         界面截图
 ```
 
 ## 设计说明
 
-- 主界面把所有入口放在同一个列表中：已安装版本直接作为“启动游戏：版本”条目，下载/安装游戏、安装Fabric、安装Mod、本地安装Mod、管理Mod、设置、查看日志、退出也各占一行，不再需要“更多功能”二级菜单。启动成功后启动器直接退出，避免抢走游戏窗口焦点。
+- 主界面把所有入口放在同一个列表中：已安装版本直接作为“启动游戏：版本”条目，下载/安装游戏、安装Fabric、安装Forge、安装NeoForge、安装Mod、本地安装Mod、管理Mod、微软账号、设置、查看日志、退出也各占一行，不再需要“更多功能”二级菜单。启动成功后启动器直接退出，避免抢走游戏窗口焦点。
+- Forge 和 NeoForge 使用官方无界面安装器完成客户端安装，生成标准的继承版本 JSON 后复用同一套依赖收集与启动逻辑；NeoForge 在官方 Maven 不可达时使用镜像并修补安装器下载地址。
+- 微软账号使用 OAuth 设备码流程；refresh token 与 Minecraft 访问令牌保存在权限 600 的文件中，启动命令日志会对令牌脱敏。
 - JSON 解析器把 JSON 展平成 `路径<TAB>类型<TAB>值`，由 Bash 加载到关联数组；数组下标是 JSON Pointer。这样可以在纯 Bash 中完成版本继承、rules 判断和 Modrinth 数据读取，而不需要 `jq` 或 Python。
 - 下载使用 Bash 作业控制 + `wait -n` 实现并发池；每个 worker 下载到临时文件，校验 SHA1 后再原子 `mv` 到目标位置。进度协议只有两种行：`# 文本` 和 `0-100` 的百分比，便于 zenity/yad 进度窗口使用。
 - 启动命令以数组方式构建，占位符按版本 JSON 中的定义替换，不经过额外 shell 解析，因此路径中的空格不会破坏参数。
@@ -256,9 +352,12 @@ docs/screenshots/         界面截图
 
 - Mojang 版本清单 / 资源：`piston-meta.mojang.com`、`piston-data.mojang.com`、`libraries.minecraft.net`、`resources.download.minecraft.net`
 - Fabric Meta：`meta.fabricmc.net`
+- Forge：`files.minecraftforge.net`、`maven.minecraftforge.net`
+- NeoForge：`maven.neoforged.net`（官方源不可用时回退到 `neoforged.forgecdn.net`）
 - Modrinth API：`api.modrinth.com`
+- Microsoft 登录：`login.microsoftonline.com`、`user.auth.xboxlive.com`、`xsts.auth.xboxlive.com`、`api.minecraftservices.com`
 
-本项目与 Mojang、Fabric、Modrinth 没有关联。Minecraft 是 Mojang Studios 的商标。
+本项目与 Mojang、Fabric、NeoForged、Modrinth、Microsoft 没有关联。Minecraft 是 Mojang Studios 的商标。
 
 ## 许可
 

@@ -24,8 +24,12 @@ GUI_LOOP=0
 
 # shellcheck source=lib/common.sh
 source "$MODULE_DIR/common.sh"
+# shellcheck source=lib/ms.sh
+source "$MODULE_DIR/ms.sh"
 # shellcheck source=lib/game.sh
 source "$MODULE_DIR/game.sh"
+# shellcheck source=lib/loaders.sh
+source "$MODULE_DIR/loaders.sh"
 # shellcheck source=lib/fabric.sh
 source "$MODULE_DIR/fabric.sh"
 # shellcheck source=lib/mods.sh
@@ -51,12 +55,21 @@ $APP_NAME $APP_VERSION
   install <Minecraft版本>     下载/补全一个 Mojang 版本并设为当前版本
   fabric <Minecraft版本> [Loader版本]
                               安装 Fabric Loader（省略 Loader 时取最新稳定版）
+  forge <Minecraft版本> [Forge版本]
+                              安装 Forge（省略版本时取 recommended/latest）
+  neoforge <Minecraft版本> [NeoForge版本]
+                              安装 NeoForge（省略版本时取最新稳定/beta）
   launch <版本号> [--dry-run] 启动指定版本；--dry-run 只生成启动命令文件
-  mods search <MC版本> <关键词...>
-                              在 Modrinth 搜索兼容的 Fabric Mod
-  mods install <项目ID或slug> <MC版本> [版本ID]
-                              安装 Mod 及必需依赖（Fabric）
+  mods search <MC版本> <关键词...> [--loader fabric|forge|neoforge]
+                              在 Modrinth 搜索兼容的 Mod（默认 fabric）
+  mods install <项目ID或slug> <MC版本> [版本ID] [--loader fabric|forge|neoforge]
+                              安装 Mod 及必需依赖（默认 fabric）
   mods list                   列出 mods 目录中的 JAR
+  account status              查看当前账号
+  account login [客户端ID]    使用微软设备码登录（需 Azure 公共客户端 ID）
+  account offline             切换为离线账号
+  account microsoft           切换回已保存的微软账号
+  account logout              删除本地微软令牌并切换为离线账号
   status                      显示当前配置、已安装版本和 Mod 数量
 
 选项:
@@ -72,13 +85,14 @@ $APP_NAME $APP_VERSION
   LAUNCHER_DEBUG=1            将日志同时输出到 stderr
 
 运行依赖:
-  bash >= 4.3、curl 或 wget、Java（运行游戏时需要）
+  bash >= 4.3、curl 或 wget、Java（启动游戏和运行 Forge/NeoForge 安装器时需要）
   图形界面需要 zenity、yad 或 kdialog 之一
-  旧版原生库解压需要 unzip 或 jar（现代版本通常直接从 classpath 加载本地库）
+  旧版原生库解压、Forge/NeoForge 安装需要 unzip 或 jar
+  微软账号登录需要 curl，并在设置中填写自己的 Azure 公共客户端 ID
 
 说明:
-  当前使用离线账号（用户名在设置中修改），不支持微软正版登录。
-  Mod 安装使用 Modrinth API，面向 Fabric Loader。
+  支持离线账号和微软账号；微软账号需要在设置中填写 Azure 客户端 ID。
+  Mod 安装使用 Modrinth API，支持 Fabric、Forge 和 NeoForge。
 EOF
 }
 
@@ -147,19 +161,25 @@ cli_install() {
     return 0
 }
 
+_cli_install_base_if_needed() {
+    local mc=$1
+    if [[ ! -f "$VERSIONS_DIR/$mc/$mc.json" || ! -f "$VERSIONS_DIR/$mc/.complete" ]]; then
+        printf '尚未安装完整的原版 Minecraft %s，先下载原版...\n' "$mc"
+        if ! run_task "安装 Minecraft $mc" task_install_version "$mc"; then
+            printf '原版安装失败，详见: %s\n' "$LATEST_TASK_LOG" >&2
+            return 1
+        fi
+    fi
+    return 0
+}
+
 cli_fabric() {
     local mc=${1:-} loader=${2:-} tmp id result_file
     [[ -n $mc ]] || die "fabric 需要 Minecraft 版本号，例如: fabric 1.21.4"
     valid_version_id "$mc" || die "非法 Minecraft 版本号: $mc"
     setup_backend_for_cli
 
-    if [[ ! -f "$VERSIONS_DIR/$mc/$mc.json" ]]; then
-        printf '尚未安装原版 Minecraft %s，先下载原版...\n' "$mc"
-        if ! run_task "安装 Minecraft $mc" task_install_version "$mc"; then
-            printf '原版安装失败，详见: %s\n' "$LATEST_TASK_LOG" >&2
-            return 1
-        fi
-    fi
+    _cli_install_base_if_needed "$mc" || return 1
 
     if [[ -z $loader ]]; then
         tmp="$CACHE_DIR/.fabric-loaders-cli.$$.json"
@@ -193,6 +213,62 @@ cli_fabric() {
     return 0
 }
 
+cli_forge() {
+    local mc=${1:-} fver=${2:-} id
+    [[ -n $mc ]] || die "forge 需要 Minecraft 版本号，例如: forge 1.21.4"
+    valid_version_id "$mc" || die "非法 Minecraft 版本号: $mc"
+    setup_backend_for_cli
+
+    if [[ -z $fver ]]; then
+        resolve_java_bin || die "找不到 Java，请先在设置中填写 Java 路径"
+        fver=$(forge_choose_version "$mc") || die "Minecraft $mc 没有可用的 Forge 版本"
+    fi
+    valid_version_id "$fver" || die "非法 Forge 版本号: $fver"
+    _cli_install_base_if_needed "$mc" || return 1
+
+    if ! run_task "安装 Forge $fver" task_install_forge "$mc" "$fver"; then
+        printf 'Forge 安装失败，详见: %s\n' "$LATEST_TASK_LOG" >&2
+        return 1
+    fi
+    id=$(forge_version_id "$mc" "$fver")
+    [[ -f "$VERSIONS_DIR/$id/$id.json" ]] || {
+        printf 'Forge 安装后未找到版本: %s\n' "$id" >&2
+        return 1
+    }
+    CFG_SELECTED_VERSION=$id
+    save_config || die "无法保存配置"
+    printf 'Forge %s 已安装到 Minecraft %s。\n版本 ID: %s（已设为当前版本）\n' "$fver" "$mc" "$id"
+    return 0
+}
+
+cli_neoforge() {
+    local mc=${1:-} nver=${2:-} id
+    [[ -n $mc ]] || die "neoforge 需要 Minecraft 版本号，例如: neoforge 1.21.4"
+    valid_version_id "$mc" || die "非法 Minecraft 版本号: $mc"
+    setup_backend_for_cli
+
+    if [[ -z $nver ]]; then
+        resolve_java_bin || die "找不到 Java，请先在设置中填写 Java 路径"
+        nver=$(neoforge_choose_version "$mc") || die "Minecraft $mc 没有可用的 NeoForge 版本"
+    fi
+    valid_version_id "$nver" || die "非法 NeoForge 版本号: $nver"
+    _cli_install_base_if_needed "$mc" || return 1
+
+    if ! run_task "安装 NeoForge $nver" task_install_neoforge "$mc" "$nver"; then
+        printf 'NeoForge 安装失败，详见: %s\n' "$LATEST_TASK_LOG" >&2
+        return 1
+    fi
+    id=$(neoforge_version_id "$nver")
+    [[ -f "$VERSIONS_DIR/$id/$id.json" ]] || {
+        printf 'NeoForge 安装后未找到版本: %s\n' "$id" >&2
+        return 1
+    }
+    CFG_SELECTED_VERSION=$id
+    save_config || die "无法保存配置"
+    printf 'NeoForge %s 已安装到 Minecraft %s。\n版本 ID: %s（已设为当前版本）\n' "$nver" "$mc" "$id"
+    return 0
+}
+
 cli_launch() {
     local id=${1:-} dry=${2:-0}
     [[ -n $id ]] || id=$(ui_selected_version_or_empty 2>/dev/null || true)
@@ -220,24 +296,47 @@ cli_launch() {
 }
 
 cli_mods() {
-    local action=${1:-} project mc version tmp query
+    local action=${1:-} project mc version tmp query loader="fabric"
+    local -a pos=()
     shift || true
     setup_backend_for_cli
+
+    while (($#)); do
+        case $1 in
+            --loader)
+                [[ $# -ge 2 ]] || die "--loader 需要参数: fabric、forge 或 neoforge"
+                loader=$2
+                shift 2
+                ;;
+            --loader=*)
+                loader=${1#--loader=}
+                shift
+                ;;
+            *)
+                pos+=("$1")
+                shift
+                ;;
+        esac
+    done
+    case $loader in
+        fabric|forge|neoforge) ;;
+        *) die "非法加载器: $loader（可选 fabric、forge、neoforge）" ;;
+    esac
+
     case $action in
         search)
-            mc=${1:-}
-            shift || true
-            [[ -n $mc ]] || die "用法: mods search <MC版本> <关键词...>"
+            mc=${pos[0]:-}
+            [[ -n $mc ]] || die "用法: mods search <MC版本> <关键词...> [--loader fabric|forge|neoforge]"
             valid_version_id "$mc" || die "非法 Minecraft 版本号: $mc"
-            query="$*"
+            query="${pos[*]:1}"
             tmp="$CACHE_DIR/.mod-search-cli.$$.json"
-            if ! modrinth_search "$query" "$mc" "fabric" "$tmp" 20; then
+            if ! modrinth_search "$query" "$mc" "$loader" "$tmp" 20; then
                 rm -f -- "$tmp"
                 printf '搜索失败\n' >&2
                 return 1
             fi
             if [[ $(json_len /hits) == 0 ]]; then
-                printf '没有找到兼容 Minecraft %s / Fabric 的 Mod。\n' "$mc"
+                printf '没有找到兼容 Minecraft %s / %s 的 Mod。\n' "$mc" "$(ui_loader_label "$loader")"
             else
                 printf '项目ID\t名称\t作者\t下载量\t简介\n'
                 modrinth_search_rows
@@ -245,13 +344,13 @@ cli_mods() {
             rm -f -- "$tmp"
             ;;
         install)
-            project=${1:-}
-            mc=${2:-}
-            version=${3:-}
-            [[ -n $project && -n $mc ]] || die "用法: mods install <项目ID或slug> <MC版本> [版本ID]"
+            project=${pos[0]:-}
+            mc=${pos[1]:-}
+            version=${pos[2]:-}
+            [[ -n $project && -n $mc ]] || die "用法: mods install <项目ID或slug> <MC版本> [版本ID] [--loader fabric|forge|neoforge]"
             [[ $project =~ ^[A-Za-z0-9._-]+$ ]] || die "非法 Modrinth 项目 ID: $project"
             valid_version_id "$mc" || die "非法 Minecraft 版本号: $mc"
-            if ! run_task "安装 Mod $project" task_modrinth_install "$project" "$mc" "fabric" "$version"; then
+            if ! run_task "安装 Mod $project" task_modrinth_install "$project" "$mc" "$loader" "$version"; then
                 printf 'Mod 安装失败，详见: %s\n' "$LATEST_TASK_LOG" >&2
                 return 1
             fi
@@ -264,15 +363,94 @@ cli_mods() {
             done < <(mods_installed_files)
             ;;
         *)
-            die "用法: mods search|install|list ..."
+            die "用法: mods search|install|list ... [--loader fabric|forge|neoforge]"
+            ;;
+    esac
+}
+
+cli_account() {
+    local action=${1:-status} client_id now expires
+    setup_backend_for_cli
+
+    case $action in
+        status|"")
+            printf '账号: %s\n' "$(ms_account_display_name)"
+            if ms_account_valid; then
+                now=$(date +%s)
+                expires=${MS_ACC_MC_EXPIRES_AT:-0}
+                printf '类型: Microsoft\nUUID: %s\n' "$MS_ACC_UUID"
+                if [[ $expires =~ ^[0-9]+$ ]] && (( expires > now )); then
+                    printf 'Minecraft 访问令牌: 有效（启动时按需刷新）\n'
+                else
+                    printf 'Minecraft 访问令牌: 已过期（启动时自动刷新）\n'
+                fi
+            else
+                if [[ ${CFG_ACCOUNT_TYPE:-offline} == microsoft ]]; then
+                    printf '类型: Microsoft（登录信息缺失，需要重新登录）\n'
+                else
+                    printf '类型: 离线\n离线用户名: %s\n' "$CFG_USERNAME"
+                fi
+            fi
+            ;;
+        login)
+            if ! have curl; then
+                die "微软账号登录需要 curl"
+            fi
+            client_id=${2:-$(ms_client_id)}
+            if ! valid_uuid "$client_id"; then
+                die "请提供 Azure 客户端 ID：account login <UUID>（或先在设置中配置）"
+            fi
+            if [[ $client_id != "$CFG_MS_CLIENT_ID" ]]; then
+                CFG_MS_CLIENT_ID=$client_id
+                save_config || die "无法保存微软客户端 ID"
+            fi
+            if ! ms_request_device_code "$client_id"; then
+                printf '无法开始微软设备码登录\n' >&2
+                return 1
+            fi
+            printf '在浏览器中打开: %s\n输入代码: %s\n' "$MS_VERIFICATION_URI" "$MS_USER_CODE"
+            if have xdg-open && [[ -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]]; then
+                xdg-open "$MS_VERIFICATION_URI" >/dev/null 2>&1 &
+            fi
+            if ! run_task "微软账号登录" task_ms_login_poll \
+                "$client_id" "$MS_DEVICE_CODE" "$MS_INTERVAL" "$MS_EXPIRES_IN"; then
+                printf '微软账号登录失败，详见: %s\n' "$LATEST_TASK_LOG" >&2
+                return 1
+            fi
+            ms_account_load || true
+            CFG_ACCOUNT_TYPE=microsoft
+            save_config || die "无法保存账号配置"
+            printf '微软账号登录成功: %s\n' "${MS_ACC_NAME:-?}"
+            ;;
+        offline)
+            CFG_ACCOUNT_TYPE=offline
+            save_config || die "无法保存配置"
+            printf '已切换为离线账号: %s\n' "$CFG_USERNAME"
+            ;;
+        microsoft)
+            if ! ms_account_load || [[ -z $MS_ACC_NAME || -z $MS_ACC_UUID ]]; then
+                die "本地没有可用的微软账号，请先使用 account login 登录"
+            fi
+            CFG_ACCOUNT_TYPE=microsoft
+            save_config || die "无法保存配置"
+            printf '已切换为微软账号: %s\n' "$MS_ACC_NAME"
+            ;;
+        logout)
+            ms_account_clear
+            CFG_ACCOUNT_TYPE=offline
+            save_config || die "无法保存配置"
+            printf '已退出微软账号并切换为离线账号\n'
+            ;;
+        *)
+            die "用法: account status|login [客户端ID]|offline|microsoft|logout"
             ;;
     esac
 }
 
 cli_status() {
-    local id current mods_count
+    local id current mods_count l
     current=${CFG_SELECTED_VERSION:-未选择}
-    printf '账号（离线）: %s\n' "$CFG_USERNAME"
+    printf '账号: %s\n' "$(ms_account_display_name)"
     printf '内存: %s MB\n' "$CFG_MEMORY"
     printf 'Java: %s\n' "$CFG_JAVA"
     printf '并发下载数: %s\n' "$CFG_THREADS"
@@ -282,8 +460,9 @@ cli_status() {
     printf '已安装版本:\n'
     while IFS= read -r id; do
         [[ -n $id ]] || continue
-        if is_fabric_version "$id"; then
-            printf '  - %s (Fabric)\n' "$id"
+        l=$(version_loader "$id" || true)
+        if [[ -n $l && $l != vanilla ]]; then
+            printf '  - %s (%s)\n' "$id" "$(ui_loader_label "$l")"
         else
             printf '  - %s\n' "$id"
         fi
@@ -357,6 +536,15 @@ main() {
             ;;
         fabric)
             cli_fabric "${1:-}" "${2:-}"
+            ;;
+        forge)
+            cli_forge "${1:-}" "${2:-}"
+            ;;
+        neoforge)
+            cli_neoforge "${1:-}" "${2:-}"
+            ;;
+        account)
+            cli_account "$@"
             ;;
         launch)
             cli_launch "${1:-}" "${2:-0}"

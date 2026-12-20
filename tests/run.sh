@@ -15,7 +15,9 @@ MODULE_DIR="$ROOT/lib"
 DATA_ROOT="$MC_LAUNCHER_HOME"
 CONFIG_FILE="$MC_LAUNCHER_CONFIG"
 source "$MODULE_DIR/common.sh"
+source "$MODULE_DIR/ms.sh"
 source "$MODULE_DIR/game.sh"
+source "$MODULE_DIR/loaders.sh"
 source "$MODULE_DIR/fabric.sh"
 source "$MODULE_DIR/mods.sh"
 
@@ -115,6 +117,102 @@ check_contains "UUID 替换" "$joined" " --uuid 5627dd98-e6be-3c21-b8a8-e9234418
 check_contains "子版本 JVM 参数" "$joined" " -DFabric=1 "
 if [[ $joined == *'${'* ]]; then bad "命令中残留未替换占位符"; else ok "占位符全部替换"; fi
 check_eq "natives 占位符" "${LAUNCH_ARGS[3]}" "-Djava.library.path=$VER_NATIVES_DIR"
+
+echo "[5] Forge / NeoForge 版本选择"
+cp "$ROOT/tests/fixtures/forge-promotions.json" "$CACHE_DIR/forge-promotions.json"
+touch "$CACHE_DIR/forge-promotions.json"
+cp "$ROOT/tests/fixtures/neoforge-maven-metadata.xml" "$CACHE_DIR/neoforge-maven-metadata.xml"
+touch "$CACHE_DIR/neoforge-maven-metadata.xml"
+check_eq "Forge preferred recommended" "$(forge_choose_version 1.21.4)" "54.1.22"
+check_eq "Forge fallback latest" "$(forge_choose_version 1.21.5)" "55.1.18"
+check_eq "Forge 26.4.1" "$(forge_choose_version 26.4.1)" "68.0.1"
+check_eq "Forge 无支持版本" "$(forge_choose_version 1.12.2 || true)" ""
+check_eq "NeoForge 前缀 1.21.4" "$(neoforge_version_prefix 1.21.4)" "21.4."
+check_eq "NeoForge 前缀 1.21" "$(neoforge_version_prefix 1.21)" "21.0."
+check_eq "NeoForge 前缀 26.4" "$(neoforge_version_prefix 26.4)" "26.4.0."
+check_eq "NeoForge 前缀 26.4.1" "$(neoforge_version_prefix 26.4.1)" "26.4.1."
+check_eq "NeoForge 稳定版优先" "$(neoforge_choose_version 1.21.4)" "21.4.161"
+check_eq "NeoForge beta 回退" "$(neoforge_choose_version 26.4.1)" "26.4.1.3-beta"
+check_eq "NeoForge 快照无版本" "$(neoforge_choose_version 26.4.1-rc-1 || true)" ""
+check_eq "Forge 版本 ID" "$(forge_version_id 26.4.1 68.0.1)" "26.4.1-forge-68.0.1"
+check_eq "NeoForge 版本 ID" "$(neoforge_version_id 26.4.1.3-beta)" "neoforge-26.4.1.3-beta"
+check_eq "Forge 安装器 URL" "$(forge_installer_url 26.4.1 68.0.1)" \
+    "https://maven.minecraftforge.net/net/minecraftforge/forge/26.4.1-68.0.1/forge-26.4.1-68.0.1-installer.jar"
+check_eq "NeoForge 镜像安装器 URL" "$(neoforge_installer_mirror_url 26.4.1.3-beta)" \
+    "https://neoforged.forgecdn.net/releases/net/neoforged/neoforge/26.4.1.3-beta/neoforge-26.4.1.3-beta-installer.jar"
+
+echo "[6] 加载器识别"
+mkdir -p "$VERSIONS_DIR/1.0-forge" "$VERSIONS_DIR/1.0-neoforge" "$VERSIONS_DIR/neoforge-fallback"
+printf '%s\n' '{"id":"1.0-forge","mainClass":"cpw.mods.bootstraplauncher.BootstrapLauncher","libraries":[{"name":"net.minecraftforge:forge:1.0:universal"}]}' \
+    >"$VERSIONS_DIR/1.0-forge/1.0-forge.json"
+printf '%s\n' '{"id":"1.0-neoforge","mainClass":"cpw.mods.bootstraplauncher.BootstrapLauncher","libraries":[{"name":"net.neoforged:neoforge:1.0"}]}' \
+    >"$VERSIONS_DIR/1.0-neoforge/1.0-neoforge.json"
+printf '%s\n' '{"id":"neoforge-fallback","mainClass":"example.Main","libraries":[]}' \
+    >"$VERSIONS_DIR/neoforge-fallback/neoforge-fallback.json"
+check_eq "Fabric 版本" "$(version_loader fabric-loader-0.1-1.0-test)" "fabric"
+check_eq "Forge 版本" "$(version_loader 1.0-forge)" "forge"
+check_eq "NeoForge 版本" "$(version_loader 1.0-neoforge)" "neoforge"
+check_eq "NeoForge ID 回退识别" "$(version_loader neoforge-fallback)" "neoforge"
+check_eq "原版版本" "$(version_loader 1.0-test)" "vanilla"
+
+echo "[7] 微软账号存储与凭据"
+CFG_ACCOUNT_TYPE=microsoft
+CFG_MS_CLIENT_ID="11111111-2222-3333-4444-555555555555"
+MS_ACC_CLIENT_ID="$CFG_MS_CLIENT_ID"
+MS_ACC_REFRESH_TOKEN="dummy-refresh-token"
+MS_ACC_MC_ACCESS_TOKEN="dummy-minecraft-access-token"
+MS_ACC_MC_EXPIRES_AT=$(( $(date +%s) + 3600 ))
+MS_ACC_UUID="0123456789abcdef0123456789abcdef"
+MS_ACC_NAME="Alex"
+MS_ACC_XUID="123456789"
+if ms_account_save; then ok "保存微软账号文件"; else bad "保存微软账号文件"; fi
+check_eq "账号文件权限" "$(stat -c %a "$MS_ACCOUNT_FILE")" "600"
+if ms_account_load; then ok "读取微软账号文件"; else bad "读取微软账号文件"; fi
+check_eq "读取名称" "$MS_ACC_NAME" "Alex"
+check_eq "读取 UUID" "$MS_ACC_UUID" "0123456789abcdef0123456789abcdef"
+check_eq "账号显示名" "$(ms_account_display_name)" "Alex（微软）"
+CFG_ACCOUNT_TYPE=microsoft
+if account_prepare_for_launch; then ok "微软账号准备启动凭据"; else bad "微软账号准备启动凭据"; fi
+check_eq "微软账号名" "$ACCOUNT_NAME" "Alex"
+check_eq "微软账号 UUID" "$ACCOUNT_UUID" "0123456789abcdef0123456789abcdef"
+check_eq "微软账号令牌" "$ACCOUNT_ACCESS_TOKEN" "dummy-minecraft-access-token"
+check_eq "微软账号 user_type" "$ACCOUNT_USER_TYPE" "msa"
+check_eq "微软账号 XUID" "$ACCOUNT_XUID" "123456789"
+
+placeholder_out=$(_substitute_placeholders '${auth_player_name}|${auth_uuid}|${auth_access_token}|${auth_session}|${user_type}|${auth_xuid}|${clientid}' 'CP')
+check_eq "微软账号占位符替换" "$placeholder_out" \
+    "Alex|0123456789abcdef0123456789abcdef|dummy-minecraft-access-token|dummy-minecraft-access-token|msa|123456789|11111111-2222-3333-4444-555555555555"
+quoted=$(_quote_command_redacted --accessToken dummy-minecraft-access-token --session dummy-minecraft-access-token --username Alex)
+check_contains "命令日志隐藏 accessToken" "$quoted" "--accessToken <redacted>"
+check_contains "命令日志隐藏 session" "$quoted" "--session <redacted>"
+if [[ $quoted == *dummy-minecraft-access-token* ]]; then
+    bad "命令日志泄漏访问令牌"
+else
+    ok "命令日志不包含访问令牌"
+fi
+
+CFG_ACCOUNT_TYPE=offline
+CFG_USERNAME=Steve
+if account_prepare_for_launch; then ok "离线账号准备启动凭据"; else bad "离线账号准备启动凭据"; fi
+check_eq "离线账号名" "$ACCOUNT_NAME" "Steve"
+check_eq "离线账号 user_type" "$ACCOUNT_USER_TYPE" "legacy"
+check_eq "离线账号令牌" "$ACCOUNT_ACCESS_TOKEN" "0"
+check_eq "离线账号 UUID" "$ACCOUNT_UUID" "5627dd98-e6be-3c21-b8a8-e92344183641"
+check_eq "离线账号显示名" "$(ms_account_display_name)" "Steve（离线）"
+
+CFG_ACCOUNT_TYPE=microsoft
+CFG_MS_CLIENT_ID="11111111-2222-3333-4444-555555555555"
+save_config || bad "保存含微软配置的配置文件"
+CFG_ACCOUNT_TYPE=offline
+CFG_MS_CLIENT_ID=""
+load_config
+check_eq "配置读回 account_type" "$CFG_ACCOUNT_TYPE" "microsoft"
+check_eq "配置读回 ms_client_id" "$CFG_MS_CLIENT_ID" "11111111-2222-3333-4444-555555555555"
+ms_account_clear
+if [[ ! -f $MS_ACCOUNT_FILE ]]; then ok "清除微软账号文件"; else bad "清除微软账号文件"; fi
+CFG_ACCOUNT_TYPE=offline
+CFG_MS_CLIENT_ID=""
+save_config || true
 
 # 所有测试完成后清理测试数据目录（保留 .tmp 由 .gitignore 忽略）
 # rm -rf -- "$TEST_HOME"
