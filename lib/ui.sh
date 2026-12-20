@@ -915,23 +915,46 @@ ui_tk_available() {
     _ui_tk_wish >/dev/null 2>&1
 }
 
-# ui_tk_main <账号文字> <实例摘要> <程序版本> <按钮...> <说明...>
+_ui_fontconfig_file() {
+    local dir=${MODULE_DIR:-}/../assets file=${DATA_ROOT:-}/cache/ui-fontconfig.conf
+    [[ -n ${MODULE_DIR:-} && -n ${DATA_ROOT:-} && -f "$dir/unifont-18.0.02.otf" ]] || return 1
+    dir=${dir//&/&amp;}
+    dir=${dir//</&lt;}
+    dir=${dir//>/&gt;}
+    mkdir -p -- "$(dirname -- "$file")" 2>/dev/null || return 1
+    {
+        printf '%s\n' '<?xml version="1.0"?>'
+        printf '%s\n' '<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">'
+        printf '%s\n' '<fontconfig>'
+        printf '%s\n' '  <include ignore_missing="yes">/etc/fonts/fonts.conf</include>'
+        printf '  <dir>%s</dir>\n' "$dir"
+        printf '%s\n' '</fontconfig>'
+    } >"$file" 2>/dev/null || return 1
+    printf '%s' "$file"
+}
+
+# ui_tk_main <账号文字> <实例摘要> <程序版本> <Java 状态> <按钮...> <说明...>
 ui_tk_main() {
-    local account=$1 instance=$2 version=$3
-    shift 3
-    local root wish
+    local account=$1 instance=$2 version=$3 java_status=$4
+    shift 4
+    local root wish fc
     root="$(_ui_tk_root)/tcltk"
     wish=$(_ui_tk_wish) || return 1
-    if [[ $wish == "$root/usr/bin/wish8.6" ]]; then
-        LD_LIBRARY_PATH="$root/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-        TCL_LIBRARY="$root/usr/lib/tcl8.6" \
-        TK_LIBRARY="$root/usr/lib/tk8.6" \
-        "$wish" "$MODULE_DIR/ui_main.tcl" "$account" "$instance" "$version" "$@" \
-            2>>"${MAIN_LOG:-/dev/null}"
+    if fc=$(_ui_fontconfig_file); then
+        :
     else
-        "$wish" "$MODULE_DIR/ui_main.tcl" "$account" "$instance" "$version" "$@" \
-            2>>"${MAIN_LOG:-/dev/null}"
+        fc=""
     fi
+    (
+        if [[ -n $fc ]]; then export FONTCONFIG_FILE="$fc"; fi
+        if [[ $wish == "$root/usr/bin/wish8.6" ]]; then
+            export LD_LIBRARY_PATH="$root/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+            export TCL_LIBRARY="$root/usr/lib/tcl8.6"
+            export TK_LIBRARY="$root/usr/lib/tk8.6"
+        fi
+        exec "$wish" "$MODULE_DIR/ui_main.tcl" "$account" "$instance" "$version" "$java_status" "$@" \
+            2>>"${MAIN_LOG:-/dev/null}"
+    )
 }
 
 _ui_current_instance_label() {
@@ -955,13 +978,23 @@ _ui_current_instance_label() {
     fi
 }
 
-# 主界面：四个直接按钮。优先使用本地 Tcl/Tk 窗口（可自绘右上角 X），否则回退到 zenity/yad 按钮。
+_ui_java_status_label() {
+    local candidate=${CFG_JAVA:-java} major
+    if major=$(java_major_of "$candidate" 2>/dev/null); then
+        printf 'Java %s' "$major"
+    else
+        printf 'Java 未找到'
+    fi
+}
+
+# 主界面：侧边栏直接入口 + 启动按钮。优先使用本地 Tcl/Tk 窗口（可自绘右上角 X），否则回退到 zenity/yad 按钮。
 ui_launcher_home() {
-    local choice account_line instance_subtitle
-    local -a main_buttons=(账号管理 实例管理 资源管理 设置)
+    local choice account_line instance_subtitle java_status
+    local -a main_buttons=(账号管理 实例管理 下载 资源管理 设置)
     local -a main_descriptions=(
         "登录与切换账号"
         "启动与管理已安装的游戏实例"
+        "下载与安装游戏及加载器"
         "Mod / 资源包 / 光影"
         "内存 / Java / 客户端 ID"
     )
@@ -969,8 +1002,9 @@ ui_launcher_home() {
     while :; do
         account_line=$(ms_account_display_name)
         instance_subtitle=$(_ui_current_instance_label)
+        java_status=$(_ui_java_status_label)
         if ui_tk_available; then
-            if ! choice=$(ui_tk_main "$account_line" "$instance_subtitle" "$APP_VERSION" \
+            if ! choice=$(ui_tk_main "$account_line" "$instance_subtitle" "$APP_VERSION" "$java_status" \
                 "${main_buttons[@]}" "${main_descriptions[@]}"); then
                 return 0
             fi
@@ -994,6 +1028,7 @@ ui_launcher_home() {
                 fi
                 ;;
             实例管理|游戏实例管理) ui_game_instances ;;
+            下载) ui_download_direct ;;
             资源管理) ui_resources ;;
             设置) ui_settings ;;
             *) ;;

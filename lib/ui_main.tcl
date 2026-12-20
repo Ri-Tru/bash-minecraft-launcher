@@ -1,24 +1,31 @@
 #!/usr/bin/env wish
 # 启动器主窗口（本地 Tcl/Tk 运行时，HMCL 风格的侧边栏 + 场景背景）。
-# 参数: 账号文字、实例摘要、程序版本、按钮1..4、说明1..4
+# 参数: 账号文字、实例摘要、程序版本、Java 状态、按钮1..5、说明1..5
 
 encoding system utf-8
 
 set FONT "Noto Sans CJK SC"
 if {[lsearch -exact [font families] $FONT] < 0} {
-    set FONT "Sans"
+    if {[lsearch -exact [font families] "Unifont"] >= 0} {
+        set FONT "Unifont"
+    } else {
+        set FONT "Sans"
+    }
 }
 
-lassign $argv account_line instance_subtitle app_version b1 b2 b3 b4 d1 d2 d3 d4
+lassign $argv account_line instance_subtitle app_version java_status b1 b2 b3 b4 b5 d1 d2 d3 d4 d5
 if {$instance_subtitle eq ""} { set instance_subtitle "未选择实例" }
+if {$java_status eq ""} { set java_status "Java" }
 if {$b1 eq ""} { set b1 "账号管理" }
 if {$b2 eq ""} { set b2 "实例管理" }
-if {$b3 eq ""} { set b3 "资源管理" }
-if {$b4 eq ""} { set b4 "设置" }
+if {$b3 eq ""} { set b3 "下载" }
+if {$b4 eq ""} { set b4 "资源管理" }
+if {$b5 eq ""} { set b5 "设置" }
 if {$d1 eq ""} { set d1 "登录与切换账号" }
 if {$d2 eq ""} { set d2 "启动与管理已安装的游戏实例" }
-if {$d3 eq ""} { set d3 "Mod / 资源包 / 光影" }
-if {$d4 eq ""} { set d4 "内存 / Java / 客户端 ID" }
+if {$d3 eq ""} { set d3 "下载与安装游戏及加载器" }
+if {$d4 eq ""} { set d4 "Mod / 资源包 / 光影" }
+if {$d5 eq ""} { set d5 "内存 / Java / 客户端 ID" }
 
 set account_name "未登录"
 set account_type "点击管理账号"
@@ -97,6 +104,8 @@ if {$icon_resources eq ""} { set icon_resources [::try_photo [file join $asset_d
 set icon_settings [::try_photo [file join $asset_dir torch_32.png]]
 if {$icon_settings eq ""} { set icon_settings [::try_photo [file join $asset_dir settings_32.png]] }
 if {$icon_settings eq ""} { set icon_settings [::try_photo [file join $asset_dir settings.png]] }
+set icon_download [::try_photo [file join $asset_dir download_32.png]]
+set icon_java [::try_photo [file join $asset_dir java_24.png]]
 set hover_item_photo [::try_photo [file join $asset_dir hover_item.png]]
 set hover_account_photo [::try_photo [file join $asset_dir hover_account.png]]
 if {$logo_image ne ""} { wm iconphoto . $logo_image }
@@ -172,6 +181,7 @@ if {$bg_image ne ""} {
 set ::hitboxes {}
 set ::hover_img(account) ""
 set ::hover_img(instance) ""
+set ::hover_img(download) ""
 set ::hover_img(resource) ""
 set ::hover_img(settings) ""
 set ::hover_key ""
@@ -182,8 +192,9 @@ if {$hover_account_photo ne ""} {
 }
 if {$hover_item_photo ne ""} {
     set ::hover_img(instance) [$canvas create image 14 202 -anchor nw -image $hover_item_photo -state hidden]
-    set ::hover_img(resource) [$canvas create image 14 266 -anchor nw -image $hover_item_photo -state hidden]
-    set ::hover_img(settings) [$canvas create image 14 384 -anchor nw -image $hover_item_photo -state hidden]
+    set ::hover_img(download) [$canvas create image 14 266 -anchor nw -image $hover_item_photo -state hidden]
+    set ::hover_img(resource) [$canvas create image 14 330 -anchor nw -image $hover_item_photo -state hidden]
+    set ::hover_img(settings) [$canvas create image 14 448 -anchor nw -image $hover_item_photo -state hidden]
 }
 
 # 账户
@@ -206,18 +217,31 @@ $canvas create text 64 206 -anchor nw -text $b2 -fill $FG -font [list $FONT 11]
 $canvas create text 64 229 -anchor nw -text $instance_subtitle -fill $MUTED -font [list $FONT 9]
 lappend ::hitboxes [list 14 202 256 252 instance $b2]
 
-if {$icon_resources ne ""} { $canvas create image 24 275 -anchor nw -image $icon_resources }
+if {$icon_download ne ""} { $canvas create image 24 275 -anchor nw -image $icon_download }
 $canvas create text 64 270 -anchor nw -text $b3 -fill $FG -font [list $FONT 11]
 $canvas create text 64 293 -anchor nw -text $d3 -fill $MUTED -font [list $FONT 9]
-lappend ::hitboxes [list 14 266 256 316 resource $b3]
+lappend ::hitboxes [list 14 266 256 316 download $b3]
+
+if {$icon_resources ne ""} { $canvas create image 24 339 -anchor nw -image $icon_resources }
+$canvas create text 64 334 -anchor nw -text $b4 -fill $FG -font [list $FONT 11]
+$canvas create text 64 357 -anchor nw -text $d4 -fill $MUTED -font [list $FONT 9]
+lappend ::hitboxes [list 14 330 256 380 resource $b4]
 
 # 通用
-$canvas create text 24 348 -anchor nw -text "通用" -fill $SECTION -font [list $FONT 9 bold]
-$canvas create line 24 370 246 370 -fill $SIDEBAR_LINE -width 1
-if {$icon_settings ne ""} { $canvas create image 24 393 -anchor nw -image $icon_settings }
-$canvas create text 64 388 -anchor nw -text $b4 -fill $FG -font [list $FONT 11]
-$canvas create text 64 411 -anchor nw -text $d4 -fill $MUTED -font [list $FONT 9]
-lappend ::hitboxes [list 14 384 256 434 settings $b4]
+$canvas create text 24 412 -anchor nw -text "通用" -fill $SECTION -font [list $FONT 9 bold]
+$canvas create line 24 434 246 434 -fill $SIDEBAR_LINE -width 1
+if {$icon_settings ne ""} { $canvas create image 24 457 -anchor nw -image $icon_settings }
+$canvas create text 64 452 -anchor nw -text $b5 -fill $FG -font [list $FONT 11]
+$canvas create text 64 475 -anchor nw -text $d5 -fill $MUTED -font [list $FONT 9]
+lappend ::hitboxes [list 14 448 256 498 settings $b5]
+
+set java_text_x 58
+if {$icon_java ne ""} {
+    $canvas create image 24 532 -anchor nw -image $icon_java
+} else {
+    set java_text_x 24
+}
+$canvas create text $java_text_x 544 -anchor w -text $java_status -fill "#c6d0e8" -font [list $FONT 9]
 
 if {$app_version ne ""} {
     $canvas create text 24 586 -anchor sw -text "v$app_version" -fill "#c6d0e8" -font [list $FONT 9]
