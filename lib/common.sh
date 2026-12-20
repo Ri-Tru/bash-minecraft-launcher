@@ -39,6 +39,8 @@ have() {
 # 供任务函数输出进度。协议:
 #   # 文本说明
 #   0-100 的整数
+# 使用外部 printf：Bash 内建 printf 写管道时会按块缓冲，导致 GUI 进度条长时间不更新。
+PROGRESS_PRINTF=""
 progress() {
     local pct=${1:-0}
     shift || true
@@ -47,7 +49,49 @@ progress() {
     fi
     if (( pct < 0 )); then pct=0; fi
     if (( pct > 100 )); then pct=100; fi
-    printf '# %s\n%d\n' "$*" "$pct"
+    if [[ -z ${PROGRESS_PRINTF:-} ]]; then
+        PROGRESS_PRINTF=$(type -P printf 2>/dev/null || true)
+    fi
+    if [[ -n ${PROGRESS_PRINTF:-} && -x $PROGRESS_PRINTF ]]; then
+        "$PROGRESS_PRINTF" '# %s\n%d\n' "$*" "$pct"
+    else
+        printf '# %s\n%d\n' "$*" "$pct"
+    fi
+}
+
+# run_task <标题> <命令> [参数...]
+# 在子 shell 中执行任务，把 progress 协议通过管道送到对话框进度窗口。
+# 返回任务本身的退出状态；日志同时写入 logs/task-*.log 并更新 latest-task.log。
+run_task() {
+    local title=$1
+    shift || true
+    local stamp logfile rc
+    local -a pipe_status=()
+
+    stamp=$(date +%Y%m%d-%H%M%S)
+    logfile="$LOG_DIR/task-${stamp}-$$-$RANDOM.log"
+    if ! : >"$logfile" 2>/dev/null; then
+        log "无法创建任务日志: $logfile"
+        return 1
+    fi
+    ln -sfn "$(basename "$logfile")" "$LATEST_TASK_LOG" 2>/dev/null || true
+    log "任务开始: $title -> $logfile"
+
+    (
+        CURRENT_LOG=$logfile
+        log "== $title =="
+        "$@"
+    ) | gui_progress "$title"
+    pipe_status=("${PIPESTATUS[@]}")
+    rc=${pipe_status[0]:-1}
+
+    if (( rc == 0 )); then
+        log "任务完成: $title"
+    else
+        log "任务失败: $title (退出码 $rc)"
+    fi
+    CURRENT_LOG="$MAIN_LOG"
+    return "$rc"
 }
 
 # ---------------------------------------------------------------------------
@@ -379,6 +423,8 @@ download_pool() {
 
     while IFS=$'\t' read -r url dest sha1 item || [[ -n ${url:-} ]]; do
         [[ -n ${url:-} && -n ${dest:-} ]] || continue
+        # 清单用 "-" 表示“没有 sha1”，避免空字段被 read 的空白分隔规则吞掉。
+        [[ $sha1 == "-" ]] && sha1=""
         (
             download_verified "$url" "$dest" "$sha1" "$item"
         ) </dev/null >>"$CURRENT_LOG" 2>&1 &

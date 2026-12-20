@@ -172,17 +172,17 @@ ui_download() {
     local choice id
     while :; do
         choice=$(printf '%s\n' \
-            $'latest\t安装最新正式版' \
-            $'snapshot\t安装最新快照' \
-            $'list\t从版本列表选择' \
-            $'manual\t手动输入版本号' \
-            $'refresh\t刷新版本清单' \
-            $'back\t返回主菜单' |
+            $'安装最新正式版\t下载 Mojang 当前最新正式版' \
+            $'安装最新快照\t下载 Mojang 当前最新快照' \
+            $'从版本列表选择\t浏览最新 100 个版本' \
+            $'手动输入版本号\t例如 1.20.1 或 26.4.1' \
+            $'刷新版本清单\t重新从 Mojang 获取版本列表' \
+            $'返回主菜单\t' |
             gui_list "下载 / 安装 Minecraft" "版本文件来自 Mojang 官方服务器。\n安装完成后会自动设为当前版本。" \
                 "操作" "说明") || return 0
 
         case $choice in
-            latest)
+            安装最新正式版)
                 manifest_load || {
                     ui_main_error "下载版本" "无法获取 Mojang 版本清单。请检查网络连接。"
                     continue
@@ -193,7 +193,7 @@ ui_download() {
                 }
                 ui_install_version_flow "$id" || true
                 ;;
-            snapshot)
+            安装最新快照)
                 manifest_load || {
                     ui_main_error "下载版本" "无法获取 Mojang 版本清单。请检查网络连接。"
                     continue
@@ -204,12 +204,12 @@ ui_download() {
                 }
                 ui_install_version_flow "$id" || true
                 ;;
-            list)
+            从版本列表选择)
                 if id=$(ui_pick_manifest_version "选择要安装的版本"); then
                     ui_install_version_flow "$id" || true
                 fi
                 ;;
-            manual)
+            手动输入版本号)
                 id=$(gui_input "手动输入版本号" "输入版本号（例如 1.20.1、1.21.4、26.4.1）：" "") || continue
                 id=${id//[[:space:]]/}
                 if [[ -z $id ]]; then
@@ -229,14 +229,14 @@ ui_download() {
                 fi
                 ui_install_version_flow "$id" || true
                 ;;
-            refresh)
+            刷新版本清单)
                 if ensure_manifest 1; then
                     gui_info "版本清单" "已刷新 Mojang 版本清单。"
                 else
                     ui_main_error "刷新失败" "无法刷新版本清单，且本地没有可用缓存。"
                 fi
                 ;;
-            back|"")
+            返回主菜单|"")
                 return 0
                 ;;
         esac
@@ -251,15 +251,15 @@ ui_download() {
 ui_pick_vanilla_for_fabric() {
     local choice manual id rows
     choice=$(printf '%s\n' \
-        $'installed\t从已安装的原版版本选择' \
-        $'remote\t从 Mojang 版本清单选择' \
-        $'manual\t手动输入版本号' \
-        $'back\t返回' |
+        $'从已安装的原版版本选择\t' \
+        $'从Mojang版本清单选择\t' \
+        $'手动输入版本号\t' \
+        $'返回\t' |
         gui_list "安装 Fabric Loader" "先选择要安装 Fabric 的 Minecraft 版本。" \
             "操作" "说明") || return 1
 
     case $choice in
-        installed)
+        从已安装的原版版本选择)
             rows=$(while IFS= read -r id; do
                 [[ -n $id ]] || continue
                 if is_vanilla_version "$id"; then
@@ -275,11 +275,11 @@ ui_pick_vanilla_for_fabric() {
             printf '%s' "$id"
             return 0
             ;;
-        remote)
+        从Mojang版本清单选择)
             ui_pick_manifest_version "选择 Minecraft 版本" || return 1
             return 0
             ;;
-        manual)
+        手动输入版本号)
             manual=$(gui_input "手动输入版本号" "输入要安装 Fabric 的 Minecraft 版本号（例如 1.21.4）：" "") || return 1
             manual=${manual//[[:space:]]/}
             valid_version_id "$manual" || {
@@ -397,18 +397,18 @@ ui_settings() {
             current="$current（未安装）"
         fi
         choice=$(printf '%s\n' \
-            "username"$'\t'"修改用户名（当前：$CFG_USERNAME）" \
-            "memory"$'\t'"修改内存（当前：$CFG_MEMORY MB）" \
-            "java"$'\t'"修改 Java 路径（当前：$CFG_JAVA）" \
-            "game_dir"$'\t'"修改游戏目录（当前：$CFG_GAME_DIR）" \
-            "threads"$'\t'"修改并发下载数（当前：$CFG_THREADS）" \
-            "version"$'\t'"选择当前版本（当前：$current）" \
-            "setup"$'\t'"重新运行初始设置" \
-            "back"$'\t'"返回主菜单" |
+            "修改用户名"$'\t'"当前：$CFG_USERNAME" \
+            "修改内存"$'\t'"当前：$CFG_MEMORY MB" \
+            "修改Java路径"$'\t'"当前：$CFG_JAVA" \
+            "修改游戏目录"$'\t'"当前：$CFG_GAME_DIR" \
+            "修改并发下载数"$'\t'"当前：$CFG_THREADS" \
+            "选择当前版本"$'\t'"当前：$current" \
+            "重新运行初始设置"$'\t'"重新设置用户名与内存" \
+            "返回主菜单"$'\t'"-" |
             gui_list "设置" "所有设置保存在：$CONFIG_FILE" "设置项" "当前值") || return 0
 
         case $choice in
-            username)
+            修改用户名)
                 value=$(gui_input "修改用户名" "离线用户名（1-16 位字母、数字或下划线）：" "$CFG_USERNAME") || continue
                 if valid_username "$value"; then
                     CFG_USERNAME=$value
@@ -417,7 +417,7 @@ ui_settings() {
                     gui_error "用户名无效" "用户名只能包含字母、数字和下划线，长度 1-16。"
                 fi
                 ;;
-            memory)
+            修改内存)
                 value=$(gui_input "修改内存" "游戏内存（MB，512-65536）：" "$CFG_MEMORY") || continue
                 if [[ $value =~ ^[0-9]+$ ]] && (( value >= 512 && value <= 65536 )); then
                     CFG_MEMORY=$value
@@ -426,7 +426,7 @@ ui_settings() {
                     gui_error "内存值无效" "请输入 512 到 65536 之间的整数。"
                 fi
                 ;;
-            java)
+            修改Java路径)
                 value=$(gui_input "修改 Java 路径" "Java 可执行文件路径（留空则使用 PATH 中的 java）：" "$CFG_JAVA") || continue
                 value=${value:-java}
                 if [[ $value == */* ]]; then
@@ -446,7 +446,7 @@ ui_settings() {
                 save_config || gui_error "保存失败" "无法保存配置。"
                 gui_info "Java 路径" "Java 路径已设置为：$CFG_JAVA"
                 ;;
-            game_dir)
+            修改游戏目录)
                 value=$(gui_input "修改游戏目录" "Minecraft 游戏目录（绝对路径）。\n版本、资源、mods 和存档都会放在这里：" "$CFG_GAME_DIR") || continue
                 [[ -n $value ]] || continue
                 if [[ $value != /* ]]; then
@@ -470,7 +470,7 @@ ui_settings() {
                 save_config || gui_error "保存失败" "无法保存配置。"
                 gui_info "游戏目录" "游戏目录已设置为：$CFG_GAME_DIR\n\n原来目录中的版本与存档不会自动移动。"
                 ;;
-            threads)
+            修改并发下载数)
                 value=$(gui_input "并发下载数" "同时下载的文件数（1-16，推荐 8）：" "$CFG_THREADS") || continue
                 if [[ $value =~ ^[0-9]+$ ]] && (( value >= 1 && value <= 16 )); then
                     CFG_THREADS=$value
@@ -479,13 +479,13 @@ ui_settings() {
                     gui_error "并发数无效" "请输入 1 到 16 之间的整数。"
                 fi
                 ;;
-            version)
+            选择当前版本)
                 ui_settings_choose_version || true
                 ;;
-            setup)
+            重新运行初始设置)
                 ui_first_run 1
                 ;;
-            back|"")
+            返回主菜单|"")
                 return 0
                 ;;
         esac
@@ -664,17 +664,17 @@ ui_mods() {
 
     while :; do
         choice=$(printf '%s\n' \
-            $'search\t搜索并安装 Mod（Modrinth）' \
-            $'local\t从本地文件安装 Mod' \
-            $'manage\t管理已安装 Mod' \
-            $'back\t返回主菜单' |
+            $'搜索并安装Mod（Modrinth）\t搜索兼容当前版本与 Fabric 的 Mod' \
+            $'从本地文件安装Mod\t选择包含 fabric.mod.json 的 JAR' \
+            $'管理已安装Mod\t查看或删除 mods 目录中的 Mod' \
+            $'返回主菜单\t' |
             gui_list "Mod 管理" "Fabric 版本：$target\nMinecraft 版本：$mc\nMod 目录：$MODS_DIR" \
                 "操作" "说明") || return 0
         case $choice in
-            search) ui_mods_search_install "$mc" ;;
-            local) ui_mods_install_local ;;
-            manage) ui_mods_manage ;;
-            back|"") return 0 ;;
+            搜索并安装Mod（Modrinth）) ui_mods_search_install "$mc" ;;
+            从本地文件安装Mod) ui_mods_install_local ;;
+            管理已安装Mod) ui_mods_manage ;;
+            返回主菜单|"") return 0 ;;
         esac
     done
 }
@@ -687,17 +687,17 @@ ui_logs() {
     local choice
     while :; do
         choice=$(printf '%s\n' \
-            $'task\t查看最近任务日志' \
-            $'game\t查看最近游戏日志' \
-            $'launcher\t查看启动器日志' \
-            $'folder\t打开日志目录' \
-            $'back\t返回主菜单' |
+            $'查看最近任务日志\t' \
+            $'查看最近游戏日志\t' \
+            $'查看启动器日志\t' \
+            $'打开日志目录\t' \
+            $'返回主菜单\t' |
             gui_list "日志" "日志目录：$LOG_DIR" "操作" "说明") || return 0
         case $choice in
-            task) gui_text "最近任务日志" "$LATEST_TASK_LOG" ;;
-            game) gui_text "最近游戏日志" "$LATEST_GAME_LOG" ;;
-            launcher) gui_text "启动器日志" "$MAIN_LOG" ;;
-            folder)
+            查看最近任务日志) gui_text "最近任务日志" "$LATEST_TASK_LOG" ;;
+            查看最近游戏日志) gui_text "最近游戏日志" "$LATEST_GAME_LOG" ;;
+            查看启动器日志) gui_text "启动器日志" "$MAIN_LOG" ;;
+            打开日志目录)
                 if have xdg-open && [[ $GUI_BACKEND != tui ]]; then
                     xdg-open "$LOG_DIR" >/dev/null 2>&1 &
                 elif have open && [[ $GUI_BACKEND != tui ]]; then
@@ -706,7 +706,7 @@ ui_logs() {
                     gui_info "日志目录" "$LOG_DIR"
                 fi
                 ;;
-            back|"") return 0 ;;
+            返回主菜单|"") return 0 ;;
         esac
     done
 }
@@ -727,24 +727,24 @@ ui_main() {
             current="$current（未安装）"
         fi
         choice=$(printf '%s\n' \
-            $'launch\t启动游戏' \
-            $'download\t下载 / 安装 Minecraft 版本' \
-            $'fabric\t安装 Fabric Loader' \
-            $'mods\t安装 / 管理 Mod' \
-            $'settings\t设置' \
-            $'logs\t查看日志' \
-            $'quit\t退出' |
+            $'启动游戏\t使用当前版本开始游戏' \
+            $'下载/安装版本\t从 Mojang 官方下载' \
+            $'安装Fabric\t为原版版本安装 Fabric Loader' \
+            $'安装/管理Mod\tModrinth 搜索、本地安装、删除' \
+            $'设置\t用户名、内存、Java、游戏目录' \
+            $'查看日志\t任务、游戏与启动器日志' \
+            $'退出\t关闭启动器' |
             gui_list "主菜单" "账号（离线）：$CFG_USERNAME\n当前版本：$current\n内存：$CFG_MEMORY MB\n\n选择要执行的操作：" \
                 "操作" "说明") || return 0
 
         case $choice in
-            launch) ui_launch ;;
-            download) ui_download ;;
-            fabric) ui_install_fabric ;;
-            mods) ui_mods ;;
-            settings) ui_settings ;;
-            logs) ui_logs ;;
-            quit|"") return 0 ;;
+            启动游戏) ui_launch ;;
+            下载/安装版本) ui_download ;;
+            安装Fabric) ui_install_fabric ;;
+            安装/管理Mod) ui_mods ;;
+            设置) ui_settings ;;
+            查看日志) ui_logs ;;
+            退出|"") return 0 ;;
         esac
     done
 }

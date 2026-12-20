@@ -429,6 +429,7 @@ _process_library() {
         aurl=$(json_get "$lp/url" || true)
         aurl=${aurl:-$DEFAULT_MAVEN}
         [[ $aurl == */ ]] || aurl+="/"
+        aurl="${aurl}${apath}"
         asha=$(json_get "$lp/sha1" || true)
     fi
 
@@ -601,14 +602,16 @@ write_missing_downloads() {
 }
 
 _queue_if_needed() {
-    local url=$1 dest=$2 sha1=${3:-} label=${4:-$2} list=$5
+    local url=$1 dest=$2 sha1=${3:-} label=${4:-$2} list=$5 sha_field
     if [[ -f $dest ]]; then
         if [[ -z $sha1 ]] || verify_sha1 "$dest" "$sha1"; then
             return 0
         fi
         log "本地文件校验失败，将重新下载: $dest"
     fi
-    printf '%s\t%s\t%s\t%s\n' "$url" "$dest" "$sha1" "$label" >>"$list"
+    sha_field=$sha1
+    [[ -n $sha_field ]] || sha_field="-"
+    printf '%s\t%s\t%s\t%s\n' "$url" "$dest" "$sha_field" "$label" >>"$list"
 }
 
 # ---------------------------------------------------------------------------

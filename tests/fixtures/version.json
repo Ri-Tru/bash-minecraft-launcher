@@ -1,0 +1,97 @@
+{
+  "id": "1.0-test",
+  "type": "release",
+  "mainClass": "example.Main",
+  "assetIndex": {
+    "id": "test-assets",
+    "url": "https://example.invalid/assets.json",
+    "sha1": "0123456789abcdef0123456789abcdef01234567",
+    "size": 1
+  },
+  "downloads": {
+    "client": {
+      "url": "https://example.invalid/client.jar",
+      "sha1": "abcdefabcdefabcdefabcdefabcdefabcdefabcd",
+      "size": 1
+    }
+  },
+  "javaVersion": { "majorVersion": 17 },
+  "arguments": {
+    "game": [
+      "--username", "${auth_player_name}",
+      "--uuid", "${auth_uuid}",
+      {
+        "rules": [{ "action": "allow", "features": { "is_demo_user": true } }],
+        "value": "--demo"
+      },
+      {
+        "rules": [{ "action": "allow", "os": { "name": "linux" } }],
+        "value": ["--linux", "${version_name}"]
+      },
+      {
+        "rules": [{ "action": "allow", "os": { "name": "osx" } }],
+        "value": ["--mac"]
+      }
+    ],
+    "jvm": [
+      "-Djava.library.path=${natives_directory}",
+      "-cp", "${classpath}"
+    ]
+  },
+  "libraries": [
+    {
+      "name": "com.example:alpha:1.0",
+      "downloads": {
+        "artifact": {
+          "path": "com/example/alpha/1.0/alpha-1.0.jar",
+          "url": "https://example.invalid/alpha.jar",
+          "sha1": "1111111111111111111111111111111111111111"
+        }
+      }
+    },
+    {
+      "name": "com.example:osx-only:1.0",
+      "rules": [{ "action": "allow", "os": { "name": "osx" } }],
+      "downloads": {
+        "artifact": {
+          "path": "com/example/osx-only/1.0/osx-only-1.0.jar",
+          "url": "https://example.invalid/osx.jar"
+        }
+      }
+    },
+    {
+      "name": "com.example:native:1.0",
+      "natives": { "linux": "natives-linux" },
+      "downloads": {
+        "artifact": {
+          "path": "com/example/native/1.0/native-1.0.jar",
+          "url": "https://example.invalid/native.jar"
+        },
+        "classifiers": {
+          "natives-linux": {
+            "path": "com/example/native/1.0/native-1.0-natives-linux.jar",
+            "url": "https://example.invalid/native-natives-linux.jar",
+            "sha1": "2222222222222222222222222222222222222222"
+          }
+        }
+      }
+    },
+    {
+      "name": "com.example:nativeonly:1.0",
+      "natives": { "linux": "natives-linux" },
+      "downloads": {
+        "classifiers": {
+          "natives-linux": {
+            "path": "com/example/nativeonly/1.0/nativeonly-1.0-natives-linux.jar",
+            "url": "https://example.invalid/nativeonly-natives-linux.jar"
+          }
+        }
+      }
+    },
+    {
+      "name": "com.example:fabriclike:2.0",
+      "url": "https://maven.example.invalid/",
+      "sha1": "3333333333333333333333333333333333333333"
+    }
+  ]
+}

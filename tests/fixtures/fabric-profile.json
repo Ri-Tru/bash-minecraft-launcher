@@ -1,0 +1,16 @@
+{
+  "id": "fabric-loader-0.1-1.0-test",
+  "inheritsFrom": "1.0-test",
+  "mainClass": "example.FabricMain",
+  "arguments": {
+    "game": ["--fabric"],
+    "jvm": ["-DFabric=1"]
+  },
+  "libraries": [
+    {
+      "name": "net.fabricmc:fabric-loader:0.1",
+      "url": "https://maven.fabricmc.net/",
+      "sha1": "4444444444444444444444444444444444444444"
+    }
+  ]
+}

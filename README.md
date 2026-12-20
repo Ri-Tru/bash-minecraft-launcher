@@ -1,0 +1,245 @@
+# Bash Minecraft Launcher
+
+一个用 **纯 Bash** 编写的 Minecraft 启动器，带图形界面，支持从 Mojang 官方下载版本、启动游戏、安装 Fabric Loader、在 Modrinth 搜索并安装 Mod。
+
+不依赖 Python、Node.js、Java 启动器框架或 `jq`。JSON 由仓库内的一个 awk 脚本解析，界面使用系统已有的对话框工具（zenity / yad / kdialog）。
+
+![主菜单](docs/screenshots/main-menu.png)
+
+## 功能
+
+- **图形界面**：主菜单、版本列表、设置、Mod 搜索、安装进度、日志查看
+- **游戏下载**：读取 Mojang 官方版本清单，下载客户端、依赖库、资源索引与全部资源对象
+- **完整性校验**：客户端/依赖库/资源按 SHA1 校验，失败自动重试；已存在的有效文件会跳过
+- **启动游戏**：支持版本继承（Fabric Profile）、library rules、旧版 natives 解压、旧版 `minecraftArguments`
+- **离线账号**：按 Java `UUID.nameUUIDFromBytes("OfflinePlayer:" + name)` 规则生成离线 UUID
+- **Fabric Loader**：从 Fabric Meta 获取 Loader/Profile，自动安装所需依赖库
+- **Mod 安装**：Modrinth 搜索、按 MC 版本与 Fabric 筛选、自动解析必需依赖；同一 Mod 升级时清理旧版本 JAR
+- **本地 Mod**：选择 `.jar` 复制到 `mods/`，会检查是否包含 `fabric.mod.json`
+- **Mod 管理**：列出、删除已安装 JAR
+- **日志**：任务日志、游戏日志、启动器日志；启动失败时在错误框中显示日志尾部
+- **终端回退**：没有图形环境时可用 `--backend tui`；CLI 提供 `install / fabric / launch / mods / status`
+
+## 截图
+
+| 下载 / 安装版本 | Mod 管理 |
+| --- | --- |
+| ![下载菜单](docs/screenshots/download-menu.png) | ![Mod 管理](docs/screenshots/mod-menu.png) |
+
+## 依赖
+
+| 依赖 | 是否必需 | 说明 |
+| --- | --- | --- |
+| Bash ≥ 4.3 | 必需 | 使用了关联数组、`wait -n` 等特性 |
+| curl 或 wget | 必需 | 所有网络请求；文件下载二者任选其一 |
+| Java | 启动时必需 | 需要满足所选版本的 Java 主版本要求（由版本 JSON 决定） |
+| zenity / yad / kdialog | 图形界面必需 | 启动器会自动检测；zenity 是主要开发和验证的后端 |
+| unzip 或 jar | 部分旧版本/本地 Mod 检查需要 | 旧版 natives 解压需要；现代版本直接从 classpath 加载本地库，通常不需要解压 |
+| awk、sed、grep、sha1sum、md5sum | 必需 | 常见的 POSIX/系统工具 |
+
+项目**不使用** `jq`、Python、Node.js、Java 启动器库或任何需要编译的组件。想要图形界面就必须有某种对话框工具，这是唯一无法用 Bash 自己绘制的部分。
+
+### 安装与启动
+
+```bash
+chmod +x minecraft-launcher.sh
+./minecraft-launcher.sh
+```
+
+也可以显式指定界面后端：
+
+```bash
+./minecraft-launcher.sh --backend zenity
+./minecraft-launcher.sh --backend tui       # 终端菜单（不需要图形环境）
+```
+
+首次启动会引导设置离线用户名和内存，然后进入主菜单。
+
+> 提示：在 Wayland 桌面上，zenity 使用原生 Wayland 窗口；如果是在自动化截屏/X11 测试环境（如 Xvfb）里运行，需要设置 `GDK_BACKEND=x11`。
+
+## 使用说明
+
+### 1. 下载并安装版本
+
+主菜单选择 **下载 / 安装版本**：
+
+- 安装最新正式版 / 最新快照
+- 从 Mojang 版本清单中选择（显示最新 100 个版本及本地是否已安装）
+- 手动输入版本号
+- 重新获取版本清单
+
+安装完成后会自动将新版本设为当前版本。下载内容位于游戏目录：
+
+```
+<游戏目录>/
+├── versions/<版本号>/<版本号>.json
+├── versions/<版本号>/<版本号>.jar
+├── versions/<版本号>/natives/
+├── libraries/
+└── assets/
+    ├── indexes/
+    └── objects/
+```
+
+### 2. 启动游戏
+
+主菜单选择 **启动游戏**，使用当前版本启动。启动前会补齐缺失的依赖库/客户端（Fabric 库也会在这一步自动补全），然后脱离启动器启动 Java 进程。
+
+- 游戏日志：`<数据目录>/logs/game-*.log`
+- 启动 3 秒后进程仍存活会提示成功；如果 Java 提前退出，会把日志尾部显示在错误框中
+- 当前版本可在 **设置 → 选择当前版本** 中切换
+
+`launch <版本> --dry-run` 只生成启动命令文件和检查 Java，不会启动游戏，可用于排查命令行。
+
+### 3. 安装 Fabric
+
+主菜单选择 **安装Fabric**，选择 Minecraft 版本，再确认最新稳定版 Loader（也可以从列表里挑选其它 Loader）。如果所选原版尚未安装，会先询问并下载原版。
+
+Fabric 的 Profile 保存为 `versions/fabric-loader-<loader>-<mc>/`，安装完成后会自动安装其依赖库并设为当前版本。之后即可安装 Mod 或启动。
+
+### 4. 安装 Mod
+
+主菜单选择 **安装/管理Mod**：
+
+- **搜索并安装Mod（Modrinth）**：输入关键词（留空可浏览热门 Mod），搜索结果已经按当前 Minecraft 版本和 Fabric 过滤。选中项目后选择具体版本，启动器会递归解析所有 `required` 依赖并一并安装。
+- **从本地文件安装Mod**：选择 `.jar`；必须包含 `fabric.mod.json`，否则会拒绝。
+- **管理已安装Mod**：列出 `mods/*.jar`，可删除。
+
+Mod 安装到 `<游戏目录>/mods/`。Modrinth 安装的项目记录在 `mods/.installed.tsv`，用于升级时删除同一项目的旧版本 JAR；本地安装的 Mod 不写入该清单。
+
+Mod 管理的上下文版本来自当前选择的 Fabric 版本。如果当前版本不是 Fabric，会先让你选择一个已安装的 Fabric 版本（不会修改主菜单的当前版本）。
+
+### 5. 设置
+
+| 设置 | 说明 |
+| --- | --- |
+| 用户名 | 离线账号，1-16 位字母、数字或下划线 |
+| 内存 | 512-65536 MB，传给 JVM 的 `-Xms` / `-Xmx` |
+| Java 路径 | `java` 或可执行文件绝对路径；修改时会检查是否可运行 |
+| 游戏目录 | 绝对路径；可以指向已有的 `.minecraft` 目录（不会自动搬移旧目录数据） |
+| 并发下载数 | 1-16，默认 8 |
+| 当前版本 | 主菜单“启动游戏”使用的版本 |
+
+### 默认路径
+
+| 内容 | 默认路径 | 覆盖方式 |
+| --- | --- | --- |
+| 数据目录 | `${XDG_DATA_HOME:-~/.local/share}/bash-minecraft-launcher` | 环境变量 `MC_LAUNCHER_HOME` |
+| 游戏目录 | `<数据目录>/minecraft` | 设置中修改 |
+| 配置文件 | `${XDG_CONFIG_HOME:-~/.config}/bash-minecraft-launcher/config` | 环境变量 `MC_LAUNCHER_CONFIG` |
+| 日志目录 | `<数据目录>/logs` | — |
+
+配置文件是简单的 `key=value` 文本；启动器读取时不会 `source` 它。
+
+## 命令行用法
+
+```text
+./minecraft-launcher.sh [--backend auto|zenity|yad|kdialog|tui] [命令]
+
+gui                                      打开图形界面（默认）
+install <Minecraft版本>                  下载/补全版本并设为当前版本
+fabric <Minecraft版本> [Loader版本]      安装 Fabric（省略 Loader 取最新稳定版）
+launch <版本号> [--dry-run]              启动版本；--dry-run 只生成命令文件
+mods search <MC版本> <关键词...>         在 Modrinth 搜索兼容的 Fabric Mod
+mods install <项目ID或slug> <MC版本> [版本ID]
+                                          安装 Mod 及必需依赖
+mods list                                列出 mods 目录中的 JAR
+status                                   查看配置与已安装版本
+```
+
+示例：
+
+```bash
+# 安装 1.21.4 原版
+./minecraft-launcher.sh install 1.21.4
+
+# 为 1.21.4 安装 Fabric 最新稳定版
+./minecraft-launcher.sh fabric 1.21.4
+
+# 搜索 Sodium
+./minecraft-launcher.sh mods search 1.21.4 sodium
+
+# 安装 Iris（会自动安装依赖 Sodium）
+./minecraft-launcher.sh mods install YL57xq9U 1.21.4
+
+# 生成 Fabric 启动命令但不启动游戏
+./minecraft-launcher.sh launch fabric-loader-0.16.14-1.21.4 --dry-run
+```
+
+CLI 命令默认使用终端进度输出；如果加 `--backend zenity` 等参数，也可以让 CLI 任务使用图形进度窗口。CLI 不会运行首次设置向导，未配置时使用默认值（用户名 `Player`、内存 `2048` 等）并在首次保存时写入配置。
+
+## 已验证环境
+
+以下为开发时的实际端到端验证（x86_64 Linux，Bash 5.3，OpenJDK 27）：
+
+- 从 Mojang 官方清单下载并安装 `26.4.1`：客户端、依赖库、资源索引、5404 个资源对象全部校验通过
+- 安装 Minecraft `26.4.1` 的最新稳定版 Fabric Loader；Fabric Profile 与依赖库下载成功
+- 从 Modrinth 安装 Iris Shaders：自动解析并安装必需依赖 Sodium，`mods/.installed.tsv` 记录完整
+- 使用 Fabric Profile 生成启动命令并启动游戏
+- `tests/run.sh` 离线测试覆盖 JSON 解析、Unicode 转义、URL 编码、UUID 算法、路径安全、library rules、版本继承、启动命令生成等
+
+对 x86_64 Linux 之外的平台，代码里有 `osx` / `windows` 的规则映射，但未做完整验证。
+
+## 已知限制
+
+- **只支持离线账号**，没有 Microsoft OAuth 登录；在线模式（online-mode）服务器无法用该账号进入。客户端会使用类似 `Player` 的离线用户名。
+- **Mod 加载器只支持 Fabric**；不安装 Forge、NeoForge、Quilt。本地 Mod 仅接受带 `fabric.mod.json` 的 JAR。
+- Mod 搜索和依赖解析只使用 Modrinth API；不访问 CurseForge。
+- 所有版本共用同一个游戏目录和 `mods/`。不同 Minecraft 版本可能会因为共用 Mod 产生冲突；需要隔离时请在设置里切换到另一个游戏目录。
+- 不自动下载 Java。启动前会检查已安装 Java 的主版本并给出错误提示；旧版 Minecraft 在新 Java 上可能无法运行，需要在设置中指定对应 Java。
+- 不实现自定义分辨率、demo、快捷加入（quick play）等 feature 参数；这些 feature 规则按 `false` 处理。
+- 版本 JSON 的 `jar` 字段（部分 Forge/第三方 Profile 用来指向另一个客户端 JAR）没有做特殊处理；Fabric Profile 不使用该字段。
+- 界面以 zenity 为主要验证后端；yad、kdialog 提供适配层，但未在所有桌面环境逐一验证。
+- 自动更新、多语言、皮肤/披风、Realms、服务器列表管理等不在范围内。
+
+## 测试
+
+```bash
+tests/run.sh
+```
+
+离线测试会在 `.tmp/tests` 生成测试数据，不需要网络。测试内容包括：
+
+- `lib/json.awk`：对象/数组、转义、Unicode 代理对、代理项、JSON Pointer 转义、根数组
+- URL 编码、maven 坐标到路径
+- 离线 UUID 与 Java 的 `UUID.nameUUIDFromBytes` 结果一致
+- 路径穿越/绝对路径拒绝、用户名与版本号校验
+- os / feature 规则、版本继承、library 的 artifact / natives / classifier 处理
+- 启动命令生成、占位符替换、JVM 参数合并
+
+## 项目结构
+
+```text
+minecraft-launcher.sh     入口：参数解析、CLI、GUI 主循环启动
+lib/
+├── common.sh             配置、日志、网络下载池、哈希、UUID、JSON 读取封装
+├── json.awk              极简 JSON → JSON Pointer 扁平表解析器（awk）
+├── game.sh               版本清单、依赖收集、安装、natives、启动
+├── fabric.sh             Fabric Meta 与 Profile 安装
+├── mods.sh               Modrinth 搜索/版本/依赖解析/安装、本地 Mod 管理
+├── gui.sh                zenity / yad / kdialog / TUI 对话框与进度窗口
+└── ui.sh                 主菜单及各功能工作流
+tests/
+├── run.sh                离线单元/集成测试
+└── fixtures/             最小版本 JSON、Fabric Profile、JSON 解析样例
+docs/screenshots/         界面截图
+```
+
+## 设计说明
+
+- JSON 解析器把 JSON 展平成 `路径<TAB>类型<TAB>值`，由 Bash 加载到关联数组；数组下标是 JSON Pointer。这样可以在纯 Bash 中完成版本继承、rules 判断和 Modrinth 数据读取，而不需要 `jq` 或 Python。
+- 下载使用 Bash 作业控制 + `wait -n` 实现并发池；每个 worker 下载到临时文件，校验 SHA1 后再原子 `mv` 到目标位置。进度协议只有两种行：`# 文本` 和 `0-100` 的百分比，便于 zenity/yad 进度窗口使用。
+- 启动命令以数组方式构建，占位符按版本 JSON 中的定义替换，不经过额外 shell 解析，因此路径中的空格不会破坏参数。
+- 游戏进程用 `nohup` 脱离启动器；启动器只负责确认进程在最初几秒仍存活。
+
+## 第三方服务
+
+- Mojang 版本清单 / 资源：`piston-meta.mojang.com`、`piston-data.mojang.com`、`libraries.minecraft.net`、`resources.download.minecraft.net`
+- Fabric Meta：`meta.fabricmc.net`
+- Modrinth API：`api.modrinth.com`
+
+本项目与 Mojang、Fabric、Modrinth 没有关联。Minecraft 是 Mojang Studios 的商标。
+
+## 许可
+
+[MIT](LICENSE)

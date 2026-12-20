@@ -3,7 +3,7 @@
 
 GUI_BACKEND="tui"
 GUI_LIST_WIDTH=900
-GUI_LIST_HEIGHT=480
+GUI_LIST_HEIGHT=540
 
 gui_detect() {
     local want=${1:-${MC_LAUNCHER_BACKEND:-auto}}
@@ -255,7 +255,7 @@ gui_list() {
     case $GUI_BACKEND in
         zenity)
             args=(--list --title="$(_gui_title "$title")" --text="$prompt"
-                --width="${GUI_LIST_WIDTH:-900}" --height="${GUI_LIST_HEIGHT:-480}"
+                --width="${GUI_LIST_WIDTH:-900}" --height="${GUI_LIST_HEIGHT:-540}"
                 --print-column=1)
             for row in "${headers[@]}"; do
                 args+=("--column=$row")
@@ -265,7 +265,7 @@ gui_list() {
             ;;
         yad)
             args=(--list --title="$(_gui_title "$title")" --text="$prompt"
-                --width="${GUI_LIST_WIDTH:-900}" --height="${GUI_LIST_HEIGHT:-480}"
+                --width="${GUI_LIST_WIDTH:-900}" --height="${GUI_LIST_HEIGHT:-540}"
                 --print-column=1)
             for row in "${headers[@]}"; do
                 args+=("--column=$row")
