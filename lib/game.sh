@@ -596,7 +596,7 @@ write_missing_downloads() {
     local list=$1 i
     : >"$list" || return 1
     for ((i = 0; i < ${#DL_PATH[@]}; i++)); do
-        _queue_if_needed "${DL_URL[$i]}" "${DL_PATH[$i]}" "${DL_SHA1[$i]}" "${DL_LABEL[$i]}" "$list"
+        _queue_if_needed "${DL_URL[$i]}" "${DL_PATH[$i]}" "${DL_SHA1[$i]}" "${DL_LABEL[$i]}" "$list" || return 1
     done
     return 0
 }
@@ -856,10 +856,18 @@ task_launch() {
     printf '%s\n' "$game_log" >"$LOG_DIR/latest-game.name"
 
     progress 90 "启动游戏进程..."
+    # 与官方启动器一致，让 Java 以游戏目录为工作目录运行；
+    # 这样游戏在解析 --gameDir 之前写入的相对路径（日志、部分 Mod 配置）也会落在游戏目录内。
     if have nohup; then
-        nohup "${launch_cmd[@]}" >>"$game_log" 2>&1 </dev/null &
+        (
+            cd -- "$GAME_DIR" || exit 1
+            exec nohup "${launch_cmd[@]}" >>"$game_log" 2>&1 </dev/null
+        ) &
     else
-        "${launch_cmd[@]}" >>"$game_log" 2>&1 </dev/null &
+        (
+            cd -- "$GAME_DIR" || exit 1
+            exec "${launch_cmd[@]}" >>"$game_log" 2>&1 </dev/null
+        ) &
     fi
     pid=$!
     printf '%s\n' "$pid" >"$LOG_DIR/latest-game.pid"
@@ -898,7 +906,7 @@ _download_assets() {
         fi
         adest="$ASSETS_DIR/objects/${ahash:0:2}/$ahash"
         _queue_if_needed "$ASSET_OBJECT_URL/${ahash:0:2}/$ahash" "$adest" "$ahash" \
-            "资源 ${ahash:0:8}" "$asset_list"
+            "资源 ${ahash:0:8}" "$asset_list" || return 1
     done < <(json_children /objects)
     return 0
 }
@@ -1004,6 +1012,10 @@ task_install_version() {
         json_load "$index_path" || return 1
 
         asset_list="$CACHE_DIR/.assets-dl.$$.$RANDOM.tsv"
+        : >"$asset_list" || {
+            log "无法创建资源下载清单: $asset_list"
+            return 1
+        }
         _download_assets "$asset_list" || {
             rm -f -- "$asset_list"
             return 1

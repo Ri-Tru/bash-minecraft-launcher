@@ -85,7 +85,7 @@ chmod +x minecraft-launcher.sh
 
 主菜单选择 **启动游戏**，使用当前版本启动。启动前会补齐缺失的依赖库/客户端（Fabric 库也会在这一步自动补全），然后脱离启动器启动 Java 进程。
 
-- 游戏日志：`<数据目录>/logs/game-*.log`
+- 游戏控制台日志：`<数据目录>/logs/game-*.log`；Minecraft 自身的日志：`<游戏目录>/logs/latest.log`
 - 启动 3 秒后进程仍存活会提示成功；如果 Java 提前退出，会把日志尾部显示在错误框中
 - 当前版本可在 **设置 → 选择当前版本** 中切换
 
@@ -173,10 +173,12 @@ CLI 命令默认使用终端进度输出；如果加 `--backend zenity` 等参�
 以下为开发时的实际端到端验证（x86_64 Linux，Bash 5.3，OpenJDK 27）：
 
 - 从 Mojang 官方清单下载并安装 `26.4.1`：客户端、依赖库、资源索引、5404 个资源对象全部校验通过
-- 安装 Minecraft `26.4.1` 的最新稳定版 Fabric Loader；Fabric Profile 与依赖库下载成功
-- 从 Modrinth 安装 Iris Shaders：自动解析并安装必需依赖 Sodium，`mods/.installed.tsv` 记录完整
-- 使用 Fabric Profile 生成启动命令并启动游戏
-- `tests/run.sh` 离线测试覆盖 JSON 解析、Unicode 转义、URL 编码、UUID 算法、路径安全、library rules、版本继承、启动命令生成等
+- 安装 Minecraft `26.4.1` 的最新稳定版 Fabric Loader `0.20.1`；Fabric Profile 与依赖库下载成功
+- 从 Modrinth 安装 Iris Shaders `1.12.5+26.4.1`：自动解析并安装必需依赖 Sodium `0.9.4+mc26.4`，`mods/.installed.tsv` 记录完整
+- 安装并升级 Fabric API（`0.169.5+26.4.1` → `0.170.0+26.4.1`）：旧版本 JAR 自动移除，清单更新
+- 使用 Fabric Profile 启动游戏：游戏窗口正常出现，日志确认 Fabric Loader 与 Iris、Sodium、Fabric API 等 Mod 完成加载
+- 在 Xvfb 虚拟显示中验证了 zenity 主菜单、下载菜单、设置、修改用户名、版本选择、Mod 管理菜单、首次设置向导与进度窗口
+- `tests/run.sh` 的 56 项离线测试覆盖 JSON 解析、Unicode 转义、URL 编码、UUID 算法、路径安全、library rules、版本继承、启动命令生成等
 
 对 x86_64 Linux 之外的平台，代码里有 `osx` / `windows` 的规则映射，但未做完整验证。
 
@@ -189,7 +191,7 @@ CLI 命令默认使用终端进度输出；如果加 `--backend zenity` 等参�
 - 不自动下载 Java。启动前会检查已安装 Java 的主版本并给出错误提示；旧版 Minecraft 在新 Java 上可能无法运行，需要在设置中指定对应 Java。
 - 不实现自定义分辨率、demo、快捷加入（quick play）等 feature 参数；这些 feature 规则按 `false` 处理。
 - 版本 JSON 的 `jar` 字段（部分 Forge/第三方 Profile 用来指向另一个客户端 JAR）没有做特殊处理；Fabric Profile 不使用该字段。
-- 界面以 zenity 为主要验证后端；yad、kdialog 提供适配层，但未在所有桌面环境逐一验证。
+- 界面以 zenity 为主要验证后端；kdialog 的菜单与对话框在 Xvfb 下做过基本验证，但其进度条依赖会话 D-Bus 与可写的用户配置目录；yad 适配层未在本机实际验证。
 - 自动更新、多语言、皮肤/披风、Realms、服务器列表管理等不在范围内。
 
 ## 测试
@@ -200,7 +202,7 @@ tests/run.sh
 
 离线测试会在 `.tmp/tests` 生成测试数据，不需要网络。测试内容包括：
 
-- `lib/json.awk`：对象/数组、转义、Unicode 代理对、代理项、JSON Pointer 转义、根数组
+- `lib/json.awk`：对象/数组、转义、Unicode 代理对、JSON Pointer 转义、根数组
 - URL 编码、maven 坐标到路径
 - 离线 UUID 与 Java 的 `UUID.nameUUIDFromBytes` 结果一致
 - 路径穿越/绝对路径拒绝、用户名与版本号校验
@@ -230,7 +232,7 @@ docs/screenshots/         界面截图
 - JSON 解析器把 JSON 展平成 `路径<TAB>类型<TAB>值`，由 Bash 加载到关联数组；数组下标是 JSON Pointer。这样可以在纯 Bash 中完成版本继承、rules 判断和 Modrinth 数据读取，而不需要 `jq` 或 Python。
 - 下载使用 Bash 作业控制 + `wait -n` 实现并发池；每个 worker 下载到临时文件，校验 SHA1 后再原子 `mv` 到目标位置。进度协议只有两种行：`# 文本` 和 `0-100` 的百分比，便于 zenity/yad 进度窗口使用。
 - 启动命令以数组方式构建，占位符按版本 JSON 中的定义替换，不经过额外 shell 解析，因此路径中的空格不会破坏参数。
-- 游戏进程用 `nohup` 脱离启动器；启动器只负责确认进程在最初几秒仍存活。
+- 游戏进程用 `nohup` 脱离启动器，工作目录设为游戏目录（与官方启动器一致）；启动器只负责确认进程在最初几秒仍存活。
 
 ## 第三方服务
 

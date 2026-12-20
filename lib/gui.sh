@@ -285,7 +285,9 @@ gui_list() {
                     fi
                 done
                 rest=${rest% | }
-                args+=("$first" "${rest:--}")
+                # kdialog --menu 的第二个参数是显示文本，第一个参数是返回值。
+                # 把操作名也放进显示文本，避免只看到说明而看不到操作名。
+                args+=("$first" "$first${rest:+ | $rest}")
             done
             kdialog "${args[@]}" 2>/dev/null
             return $?

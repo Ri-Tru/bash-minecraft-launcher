@@ -13,6 +13,9 @@ BASH_MC_SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 
 MODULE_DIR="$BASH_MC_SCRIPT_DIR/lib"
 DATA_ROOT="${MC_LAUNCHER_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/bash-minecraft-launcher}"
 CONFIG_FILE="${MC_LAUNCHER_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/bash-minecraft-launcher/config}"
+# 统一成绝对路径，避免子 shell 切换工作目录后相对路径失效。
+[[ $DATA_ROOT == /* ]] || DATA_ROOT="$PWD/$DATA_ROOT"
+[[ $CONFIG_FILE == /* ]] || CONFIG_FILE="$PWD/$CONFIG_FILE"
 BACKEND_ARG="${MC_LAUNCHER_BACKEND:-auto}"
 BACKEND_SET=0
 [[ -n ${MC_LAUNCHER_BACKEND:-} ]] && BACKEND_SET=1
