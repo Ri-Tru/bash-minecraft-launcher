@@ -87,6 +87,7 @@ set btn_primary_hover [::try_photo [file join $asset_dir btn_primary_hover.png]]
 set btn_secondary [::try_photo [file join $asset_dir btn_secondary.png]]
 set btn_secondary_hover [::try_photo [file join $asset_dir btn_secondary_hover.png]]
 set hover_item_photo [::try_photo [file join $asset_dir hover_item.png]]
+set nav_item_photo [::try_photo [file join $asset_dir nav_item.png]]
 set entry_well [::try_photo [file join $asset_dir entry_well.png]]
 
 catch {ttk::style theme use clam}
@@ -132,20 +133,36 @@ proc ::show_window {width {focus_widget ""}} {
     }
 }
 
+proc ::button_hover {c img_tag image} {
+    if {$img_tag ne "" && $image ne ""} {
+        $c itemconfigure $img_tag -image $image
+    }
+}
+
+proc ::button_enter {c img_tag image} {
+    $c configure -cursor hand2
+    ::button_hover $c $img_tag $image
+}
+
+proc ::button_leave {c img_tag image} {
+    $c configure -cursor ""
+    ::button_hover $c $img_tag $image
+}
+
 proc ::image_button {x y w h normal hover text bg command {fg "#ffffff"}} {
     incr ::btn_count
-    set c [canvas .root.content.btn$::btn_count -width $w -height $h -bg $bg \
-        -highlightthickness 0 -bd 0 -cursor hand2]
-    place $c -x $x -y $y
-    if {$normal ne ""} { $c create image 0 0 -anchor nw -image $normal }
-    $c create text [expr {$w / 2}] [expr {$h / 2}] -anchor center -text $text \
-        -fill $fg -font [list $::FONT 11]
-    if {$normal ne "" && $hover ne ""} {
-        bind $c <Enter> [list $c itemconfigure 1 -image $hover]
-        bind $c <Leave> [list $c itemconfigure 1 -image $normal]
+    set c .root.content.canvas
+    set tag "uibtn$::btn_count"
+    set img_tag "uibtnimg$::btn_count"
+    if {$normal ne ""} {
+        $c create image $x $y -anchor nw -image $normal -tags [list $tag $img_tag]
     }
-    bind $c <Button-1> $command
-    return $c
+    $c create text [expr {$x + $w / 2}] [expr {$y + $h / 2}] -anchor center -text $text \
+        -fill $fg -font [list $::FONT 11] -tags [list $tag]
+    $c bind $tag <Enter> [list ::button_enter $c $img_tag $hover]
+    $c bind $tag <Leave> [list ::button_leave $c $img_tag $normal]
+    $c bind $tag <Button-1> $command
+    return $tag
 }
 
 proc ::dark_scrollbar {path command} {
@@ -156,18 +173,22 @@ proc ::dark_scrollbar {path command} {
 
 proc ::menu_row {y text} {
     incr ::btn_count
-    set c [canvas .root.content.row$::btn_count -width 714 -height 64 -bg $::PANEL_BG \
-        -highlightthickness 0 -bd 0 -cursor hand2]
-    place $c -x 316 -y $y
-    if {$::row_normal ne ""} { $c create image 0 0 -anchor nw -image $::row_normal }
-    $c create text 24 32 -anchor w -text $text -fill $::FG -font [list $::FONT 12]
-    $c create text 688 32 -anchor e -text "›" -fill $::MUTED -font [list $::FONT 18]
-    if {$::row_normal ne "" && $::row_hover ne ""} {
-        bind $c <Enter> [list $c itemconfigure 1 -image $::row_hover]
-        bind $c <Leave> [list $c itemconfigure 1 -image $::row_normal]
+    set c $::page_c
+    set tag "uibtn$::btn_count"
+    set img_tag "uibtnimg$::btn_count"
+    if {$::row_normal ne ""} {
+        $c create image 316 $y -anchor nw -image $::row_normal -tags [list $tag $img_tag]
     }
-    bind $c <Button-1> [list ::result $text]
-    return $c
+    $c create text 340 [expr {$y + 32}] -anchor w -text $text -fill $::FG \
+        -font [list $::FONT 12] -tags [list $tag]
+    $c create text 1004 [expr {$y + 32}] -anchor e -text "›" -fill $::MUTED \
+        -font [list $::FONT 18] -tags [list $tag]
+    if {$::row_normal ne "" && $::row_hover ne ""} {
+        $c bind $tag <Enter> [list ::button_enter $c $img_tag $::row_hover]
+        $c bind $tag <Leave> [list ::button_leave $c $img_tag $::row_normal]
+    }
+    $c bind $tag <Button-1> [list ::result $text]
+    return $tag
 }
 
 proc ::page_canvas {} {
@@ -379,9 +400,11 @@ proc ::list_wheel {delta x y} {
 
 proc ::page_motion {x y} {
     if {$x >= 14 && $x <= 256 && $y >= 20 && $y <= 70} {
+        if {$::back_normal ne ""} { $::page_c itemconfigure $::back_normal -state hidden }
         if {$::back_hover ne ""} { $::page_c itemconfigure $::back_hover -state normal }
         $::page_c configure -cursor hand2
     } else {
+        if {$::back_normal ne ""} { $::page_c itemconfigure $::back_normal -state normal }
         if {$::back_hover ne ""} { $::page_c itemconfigure $::back_hover -state hidden }
         $::page_c configure -cursor ""
     }
@@ -398,7 +421,11 @@ proc ::page_click {x y} {
 
 proc ::page_sidebar {title prompt} {
     set ::page_c .root.content.canvas
+    set ::back_normal ""
     set ::back_hover ""
+    if {$::nav_item_photo ne ""} {
+        set ::back_normal [$::page_c create image 14 20 -anchor nw -image $::nav_item_photo]
+    }
     if {$::hover_item_photo ne ""} {
         set ::back_hover [$::page_c create image 14 20 -anchor nw -image $::hover_item_photo -state hidden]
     }

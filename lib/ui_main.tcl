@@ -106,6 +106,8 @@ if {$icon_settings eq ""} { set icon_settings [::try_photo [file join $asset_dir
 if {$icon_settings eq ""} { set icon_settings [::try_photo [file join $asset_dir settings.png]] }
 set icon_download [::try_photo [file join $asset_dir download_32.png]]
 set icon_java [::try_photo [file join $asset_dir java_24.png]]
+set nav_item_photo [::try_photo [file join $asset_dir nav_item.png]]
+set nav_account_photo [::try_photo [file join $asset_dir nav_account.png]]
 set hover_item_photo [::try_photo [file join $asset_dir hover_item.png]]
 set hover_account_photo [::try_photo [file join $asset_dir hover_account.png]]
 if {$logo_image ne ""} { wm iconphoto . $logo_image }
@@ -131,9 +133,23 @@ set ::hover_img(instance) ""
 set ::hover_img(download) ""
 set ::hover_img(resource) ""
 set ::hover_img(settings) ""
+set ::nav_img(account) ""
+set ::nav_img(instance) ""
+set ::nav_img(download) ""
+set ::nav_img(resource) ""
+set ::nav_img(settings) ""
 set ::hover_key ""
 
 # 侧边栏悬停背景
+if {$nav_account_photo ne ""} {
+    set ::nav_img(account) [$canvas create image 14 64 -anchor nw -image $nav_account_photo]
+}
+if {$nav_item_photo ne ""} {
+    set ::nav_img(instance) [$canvas create image 14 202 -anchor nw -image $nav_item_photo]
+    set ::nav_img(download) [$canvas create image 14 266 -anchor nw -image $nav_item_photo]
+    set ::nav_img(resource) [$canvas create image 14 330 -anchor nw -image $nav_item_photo]
+    set ::nav_img(settings) [$canvas create image 14 448 -anchor nw -image $nav_item_photo]
+}
 if {$hover_account_photo ne ""} {
     set ::hover_img(account) [$canvas create image 14 64 -anchor nw -image $hover_account_photo -state hidden]
 }
@@ -231,10 +247,16 @@ proc ::motion {x y} {
         if {[info exists ::hover_img($::hover_key)] && $::hover_img($::hover_key) ne ""} {
             $::c itemconfigure $::hover_img($::hover_key) -state hidden
         }
+        if {[info exists ::nav_img($::hover_key)] && $::nav_img($::hover_key) ne ""} {
+            $::c itemconfigure $::nav_img($::hover_key) -state normal
+        }
         if {$::hover_key eq "launch"} { ::launch_hover 0 }
     }
     set ::hover_key $key
     if {$key ne ""} {
+        if {[info exists ::nav_img($key)] && $::nav_img($key) ne ""} {
+            $::c itemconfigure $::nav_img($key) -state hidden
+        }
         if {[info exists ::hover_img($key)] && $::hover_img($key) ne ""} {
             $::c itemconfigure $::hover_img($key) -state normal
         }
