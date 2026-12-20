@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # ui.sh - 启动器界面
 #
-# 主界面仿照 HMCL / PCL：选择版本后直接“启动游戏”，其他操作收进“更多功能”。
-# zenity 4.x 使用 forms 组合框实现单窗口首页；其他后端（以及不支持 forms 的
-# zenity 版本）使用列表式首页，仍然可以直接点选版本启动。
+# 参考 HMCL / PCL 的布局：主界面直接列出已安装版本和全部功能入口，
+# 不再设置“更多功能”之类的二级菜单；只有选择版本、搜索 Mod、编辑设置等
+# 必须输入或选择时才会打开对话框。
 
 UI_FORMS_MODE=0
 UI_FIELDS=()
@@ -89,18 +89,7 @@ ui_selected_version_or_empty() {
     return 1
 }
 
-ui_current_version_display() {
-    local id=${CFG_SELECTED_VERSION:-}
-    if [[ -z $id ]]; then
-        printf '未选择'
-    elif ! ui_version_installed "$id"; then
-        printf '%s（未安装）' "$id"
-    else
-        ui_version_label "$id"
-    fi
-}
-
-# 构建首页版本下拉框：当前版本在最前，其余版本随后。
+# 构建首页版本列表：当前版本在最前，其余版本随后。
 ui_build_version_choices() {
     local id label
     DASH_LABELS=()
@@ -672,119 +661,62 @@ ui_logs() {
 }
 
 # ---------------------------------------------------------------------------
-# 更多功能
+# 主界面
 # ---------------------------------------------------------------------------
 
-ui_more_menu() {
-    local choice current
-
-    current=$(ui_current_version_display)
-    choice=$(printf '%s\n' \
-        $'下载/安装游戏\t从 Mojang 官方下载或补全版本' \
-        $'安装Fabric\t自动使用最新稳定版 Loader' \
-        $'安装Mod\t在 Modrinth 搜索并安装（自动安装依赖）' \
-        $'本地安装Mod\t选择 Fabric Mod 的 .jar 文件' \
-        $'管理Mod\t查看或删除已安装的 Mod' \
-        $'设置\t用户名、内存、Java、游戏目录' \
-        $'查看日志\t任务、游戏与启动器日志' \
-        $'返回启动页\t' |
-        gui_list "更多功能" \
-            "账号（离线）：$CFG_USERNAME\n当前版本：$current\n内存：$CFG_MEMORY MB\n\n选择要执行的操作：" \
-            "操作" "说明") || return 0
-
-    case $choice in
-        下载/安装游戏) ui_download_direct ;;
-        安装Fabric) ui_install_fabric ;;
-        安装Mod) ui_mods_install_direct ;;
-        本地安装Mod) ui_mods_install_local ;;
-        管理Mod) ui_mods_manage ;;
-        设置) ui_settings ;;
-        查看日志) ui_logs ;;
-        *) ;;
-    esac
-    return 0
-}
-
-# ---------------------------------------------------------------------------
-# 首页
-# ---------------------------------------------------------------------------
-
-# zenity 4.x：单窗口首页，版本下拉框 + 启动游戏 / 更多功能 / 退出。
-ui_zenity_dashboard() {
-    local text out rc combo_values id placeholder status_line
-
-    while :; do
-        ui_build_version_choices
-        status_line="离线账号：$CFG_USERNAME    内存：$CFG_MEMORY MB"
-        placeholder=0
-
-        if (( ${#DASH_LABELS[@]} == 0 )); then
-            placeholder=1
-            combo_values="（还没有安装游戏）"
-            text="$status_line"$'\n\n'"还没有安装游戏。点击「启动游戏」开始下载，或点击「更多功能」。"
-        else
-            combo_values=$(IFS='|'; printf '%s' "${DASH_LABELS[*]}")
-            text="$status_line"$'\n'"选择版本后点击「启动游戏」。下载游戏、安装 Fabric 或 Mod、修改设置请点击「更多功能」。"
-        fi
-
-        out=$(zenity --forms --title="$APP_NAME" --text="$text" \
-            --add-combo="游戏版本" --combo-values="$combo_values" \
-            --separator=$'\x1f' \
-            --ok-label="启动游戏" --cancel-label="退出" --extra-button="更多功能" \
-            --width=640 2>/dev/null)
-        rc=$?
-
-        if (( rc == 0 )); then
-            if (( placeholder )); then
-                ui_download_direct
-            else
-                id=${DASH_MAP[$out]:-}
-                if [[ -n $id ]] && ui_launch_version "$id"; then
-                    # 启动成功后退出启动器，避免重新打开的首页抢走游戏窗口焦点。
-                    return 0
-                fi
-            fi
-        elif [[ $out == "更多功能" ]]; then
-            ui_more_menu
-        else
-            return 0
-        fi
-    done
-}
-
-# 其他后端：列表式首页，直接点选已安装版本即可启动。
-ui_fallback_dashboard() {
+# 已安装版本和全部功能入口都放在同一个列表里，不再有“更多功能”二级菜单。
+ui_launcher_home() {
     local rows choice i id label
 
     while :; do
         ui_build_version_choices
         rows=""
+
         for ((i = 0; i < ${#DASH_LABELS[@]}; i++)); do
-            rows+="启动 ${DASH_LABELS[$i]}"$'\t'"点击启动"$'\n'
+            if [[ ${DASH_IDS[$i]} == "${CFG_SELECTED_VERSION:-}" ]]; then
+                rows+="启动游戏：${DASH_LABELS[$i]}"$'\t'"当前版本 · 点击启动"$'\n'
+            else
+                rows+="启动游戏：${DASH_LABELS[$i]}"$'\t'"点击启动"$'\n'
+            fi
         done
+
         if (( ${#DASH_LABELS[@]} == 0 )); then
-            rows+="下载/安装游戏"$'\t'"还没有安装游戏"$'\n'
+            rows+="下载/安装游戏"$'\t'"还没有安装游戏，先下载一个版本"$'\n'
+        else
+            rows+="下载/安装游戏"$'\t'"从 Mojang 下载版本、补全文件或切换版本"$'\n'
         fi
-        rows+="更多功能"$'\t'"下载游戏、安装 Fabric、Mod、设置、日志"$'\n'
+        rows+="安装Fabric"$'\t'"自动使用最新稳定版 Loader"$'\n'
+        rows+="安装Mod"$'\t'"在 Modrinth 搜索并安装（自动依赖）"$'\n'
+        rows+="本地安装Mod"$'\t'"选择 Fabric Mod 的 .jar 文件"$'\n'
+        rows+="管理Mod"$'\t'"查看或删除已安装的 Mod"$'\n'
+        rows+="设置"$'\t'"用户名、内存、Java、游戏目录"$'\n'
+        rows+="查看日志"$'\t'"任务、游戏与启动器日志"$'\n'
         rows+="退出"$'\t'"关闭启动器"$'\n'
 
         choice=$(printf '%s' "$rows" | gui_list "启动器" \
-            "离线账号：$CFG_USERNAME    内存：$CFG_MEMORY MB\n选择要启动的版本，或进入更多功能：" \
+            "离线账号：$CFG_USERNAME    内存：$CFG_MEMORY MB\n选择要启动的版本，或直接选择功能入口：" \
             "操作" "说明") || return 0
 
-        if [[ $choice == 启动\ * ]]; then
-            label=${choice#启动 }
+        if [[ $choice == 启动游戏：* ]]; then
+            label=${choice#启动游戏：}
             id=${DASH_MAP[$label]:-}
             if [[ -n $id ]]; then
                 if ui_launch_version "$id"; then
+                    # 启动成功后退出启动器，避免重新打开的首页抢走游戏窗口焦点。
                     return 0
                 fi
             fi
             continue
         fi
+
         case $choice in
             下载/安装游戏) ui_download_direct ;;
-            更多功能) ui_more_menu ;;
+            安装Fabric) ui_install_fabric ;;
+            安装Mod) ui_mods_install_direct ;;
+            本地安装Mod) ui_mods_install_local ;;
+            管理Mod) ui_mods_manage ;;
+            设置) ui_settings ;;
+            查看日志) ui_logs ;;
             退出|"") return 0 ;;
             *) ;;
         esac
@@ -792,7 +724,7 @@ ui_fallback_dashboard() {
 }
 
 ui_main() {
-    if zenity_dashboard_available; then
+    if zenity_forms_available; then
         UI_FORMS_MODE=1
     else
         UI_FORMS_MODE=0
@@ -802,9 +734,5 @@ ui_main() {
         ui_first_run || true
     fi
 
-    if (( UI_FORMS_MODE )); then
-        ui_zenity_dashboard
-    else
-        ui_fallback_dashboard
-    fi
+    ui_launcher_home
 }
