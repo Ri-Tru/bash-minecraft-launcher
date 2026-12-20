@@ -36,9 +36,13 @@ proc ::save_window_position {} {
     if {![winfo exists .] || ![winfo viewable .]} { return }
     set x [winfo rootx .]
     set y [winfo rooty .]
-    # wm geometry 的 x/y 是窗口外框位置；原生标题栏下必须保存它，
-    # 否则下一页会把客户区坐标当成外框坐标，逐次向右下漂移。
-    if {[regexp {^[0-9]+x[0-9]+\+([0-9]+)\+([0-9]+)$} [wm geometry .] -> gx gy]} {
+    # 不同窗口管理器对 wm geometry 坐标的解释不完全一致。
+    # 用窗口首次显示时“请求位置”和“实际客户区位置”的差值换算出外框坐标，
+    # 下一页再请求同一外框位置，客户区就能保持不动。
+    if {[info exists ::window_frame_dx] && [info exists ::window_frame_dy]} {
+        set x [expr {$x - $::window_frame_dx}]
+        set y [expr {$y - $::window_frame_dy}]
+    } elseif {[regexp {^[0-9]+x[0-9]+\+([0-9]+)\+([0-9]+)$} [wm geometry .] -> gx gy]} {
         set x $gx
         set y $gy
     }
@@ -48,6 +52,12 @@ proc ::save_window_position {} {
     if {[catch {open $path w} f]} { return }
     puts $f "$x $y $w $h"
     close $f
+}
+
+proc ::remember_window_offset {request_x request_y} {
+    if {![winfo exists .]} { return }
+    set ::window_frame_dx [expr {[winfo rootx .] - $request_x}]
+    set ::window_frame_dy [expr {[winfo rooty .] - $request_y}]
 }
 
 proc ::initial_window_position {width height} {

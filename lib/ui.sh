@@ -368,24 +368,8 @@ ui_install_neoforge() {
 }
 
 # 微软账号入口：未登录时开始设备码登录；已登录时退出并切回离线账号。
-ui_account() {
-    local client_id
-
-    if ms_account_valid; then
-        if gui_yesno "微软账号" "当前已登录微软账号：$MS_ACC_NAME\n\n要退出微软账号并切换为离线账号吗？"; then
-            ms_account_clear
-            CFG_ACCOUNT_TYPE=offline
-            save_config || gui_error "保存失败" "已退出微软账号，但无法保存配置。"
-        fi
-        return 0
-    fi
-
-    client_id=$(ms_client_id)
-    if ! valid_uuid "$client_id"; then
-        gui_info "账号管理" \
-            "尚未配置微软客户端 ID。\n\n请在“设置”中填写你自己的 Azure 公共客户端 ID：\n1. 在 Microsoft Entra ID 注册公共客户端应用，\n并允许公共客户端设备代码流；\n2. 将应用(客户端) ID 提交 Mojang App ID 审核：\nhttps://aka.ms/mce-reviewappid\n3. 审核通过后，把该 ID 填入启动器“设置”。\n\n本项目不内置客户端 ID；未填写时无法开始微软账号登录。"
-        return 0
-    fi
+ui_account_login_flow() {
+    local client_id=$1
 
     if ! have curl; then
         gui_error "微软账号登录" "微软账号登录需要 curl，请先安装 curl。"
@@ -414,6 +398,114 @@ ui_account() {
         ui_task_error "微软账号登录失败" "未能完成微软账号登录。"
     fi
     return 0
+}
+
+ui_account_tk() {
+    local out client_id entry_value new_id account_line
+
+    client_id=$(ms_client_id)
+    entry_value=$client_id
+    account_line=$(ms_account_display_name)
+
+    if ms_account_valid; then
+        while :; do
+            if ! out=$(ui_tk_form "账号管理" \
+                "当前已登录微软账号：$MS_ACC_NAME\n\n可修改下方 ID；点击“退出微软账号”会先保存它，再切回离线账号。" \
+                "退出微软账号" "返回" \
+                "微软客户端 ID" "$entry_value"); then
+                return 0
+            fi
+            new_id=$(_ui_trim "$out")
+            if [[ -n $new_id ]] && ! valid_uuid "$new_id"; then
+                gui_error "微软客户端 ID 无效" "请输入 Azure 应用的客户端 ID（UUID 格式）。"
+                entry_value=$new_id
+                continue
+            fi
+            if [[ $new_id != "$client_id" ]]; then
+                CFG_MS_CLIENT_ID=$new_id
+                if ! save_config; then
+                    gui_error "保存失败" "无法保存客户端 ID。"
+                    return 0
+                fi
+            fi
+            ms_account_clear
+            CFG_ACCOUNT_TYPE=offline
+            if ! save_config; then
+                gui_error "保存失败" "已退出微软账号，但无法保存配置。"
+            fi
+            return 0
+        done
+    fi
+
+    while :; do
+        if ! out=$(ui_tk_form "账号管理" \
+            "当前账号：$account_line\n\n微软登录需要 Azure 公共客户端 ID（UUID），且须通过 Mojang App ID 审核。本项目不内置。" \
+            "微软登录" "返回" \
+            "微软客户端 ID" "$entry_value"); then
+            return 0
+        fi
+        new_id=$(_ui_trim "$out")
+        if ! valid_uuid "$new_id"; then
+            gui_error "微软客户端 ID 无效" "请输入 Azure 应用的客户端 ID（UUID 格式，例如 00000000-0000-0000-0000-000000000000）。"
+            entry_value=$new_id
+            continue
+        fi
+        if [[ $new_id != "$client_id" ]]; then
+            CFG_MS_CLIENT_ID=$new_id
+            if ! save_config; then
+                gui_error "保存失败" "无法保存客户端 ID。"
+                return 0
+            fi
+        fi
+        break
+    done
+
+    CFG_MS_CLIENT_ID=$new_id
+    ui_account_login_flow "$new_id"
+}
+
+ui_account() {
+    local client_id
+
+    if (( UI_TK_DIALOGS )); then
+        ui_account_tk
+        return 0
+    fi
+
+    if ms_account_valid; then
+        if gui_yesno "微软账号" "当前已登录微软账号：$MS_ACC_NAME\n\n要退出微软账号并切换为离线账号吗？"; then
+            ms_account_clear
+            CFG_ACCOUNT_TYPE=offline
+            save_config || gui_error "保存失败" "已退出微软账号，但无法保存配置。"
+        fi
+        return 0
+    fi
+
+    client_id=$(ms_client_id)
+    if ! valid_uuid "$client_id"; then
+        while :; do
+            if ! client_id=$(gui_input "账号管理" \
+                "微软登录需要 Azure 公共客户端 ID（UUID）。该 ID 必须通过 Mojang App ID 审核。\n请输入客户端 ID（留空返回）：" \
+                "$client_id"); then
+                return 0
+            fi
+            client_id=$(_ui_trim "$client_id")
+            if valid_uuid "$client_id"; then
+                break
+            fi
+            if [[ -z $client_id ]]; then
+                return 0
+            fi
+            gui_error "微软客户端 ID 无效" "请输入 Azure 应用的客户端 ID（UUID 格式）。"
+        done
+        CFG_MS_CLIENT_ID=$client_id
+        if ! save_config; then
+            gui_error "保存失败" "无法保存客户端 ID。"
+            return 0
+        fi
+    fi
+
+    ui_account_login_flow "$client_id"
 }
 
 # ---------------------------------------------------------------------------

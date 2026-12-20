@@ -279,6 +279,8 @@ if {[llength $anchor] == 2} {
     if {$y < 0} { set y 0 }
 }
 wm geometry . ${W}x${H}+${x}+${y}
+::remember_window_offset $x $y
+after 100 [list ::remember_window_offset $x $y]
 raise .
 after 50 ::signal_window_ready
 focus -force .
