@@ -6,6 +6,7 @@ encoding system utf-8
 
 set ui_script_dir [file dirname [file normalize [info script]]]
 source [file join $ui_script_dir ui_window_state.tcl]
+source [file join $ui_script_dir ui_widgets.tcl]
 set ::save_window_on_exit 1
 
 set FONT "Noto Sans CJK SC"
@@ -76,8 +77,6 @@ if {$logo_image eq ""} { set logo_image [::try_photo [file join $asset_dir logo.
 set avatar_frame_image [::try_photo [file join $asset_dir avatar_frame.png]]
 set avatar_image [::try_photo [file join $asset_dir avatar_48.png]]
 if {$avatar_image eq ""} { set avatar_image [::try_photo [file join $asset_dir avatar.png]] }
-set launch_normal_image [::try_photo [file join $asset_dir launch_normal.png]]
-set launch_hover_image [::try_photo [file join $asset_dir launch_hover.png]]
 set icon_loader_default [::try_photo [file join $asset_dir loader_default_32.png]]
 set icon_loader_fabric [::try_photo [file join $asset_dir loader_fabric_32.png]]
 set icon_loader_forge [::try_photo [file join $asset_dir loader_forge_32.png]]
@@ -106,10 +105,6 @@ if {$icon_settings eq ""} { set icon_settings [::try_photo [file join $asset_dir
 if {$icon_settings eq ""} { set icon_settings [::try_photo [file join $asset_dir settings.png]] }
 set icon_download [::try_photo [file join $asset_dir download_32.png]]
 set icon_java [::try_photo [file join $asset_dir java_24.png]]
-set nav_item_photo [::try_photo [file join $asset_dir nav_item.png]]
-set nav_account_photo [::try_photo [file join $asset_dir nav_account.png]]
-set hover_item_photo [::try_photo [file join $asset_dir hover_item.png]]
-set hover_account_photo [::try_photo [file join $asset_dir hover_account.png]]
 if {$logo_image ne ""} { wm iconphoto . $logo_image }
 
 proc ::choose {label} {
@@ -128,37 +123,20 @@ if {$bg_image ne ""} {
 }
 
 set ::hitboxes {}
-set ::hover_img(account) ""
-set ::hover_img(instance) ""
-set ::hover_img(download) ""
-set ::hover_img(resource) ""
-set ::hover_img(settings) ""
-set ::nav_img(account) ""
-set ::nav_img(instance) ""
-set ::nav_img(download) ""
-set ::nav_img(resource) ""
-set ::nav_img(settings) ""
+set ::nav_shape(account) ""
+set ::nav_shape(instance) ""
+set ::nav_shape(download) ""
+set ::nav_shape(resource) ""
+set ::nav_shape(settings) ""
 set ::hover_key ""
 
-# 侧边栏悬停背景
-if {$nav_account_photo ne ""} {
-    set ::nav_img(account) [$canvas create image 14 64 -anchor nw -image $nav_account_photo]
-}
-if {$nav_item_photo ne ""} {
-    set ::nav_img(instance) [$canvas create image 14 202 -anchor nw -image $nav_item_photo]
-    set ::nav_img(download) [$canvas create image 14 266 -anchor nw -image $nav_item_photo]
-    set ::nav_img(resource) [$canvas create image 14 330 -anchor nw -image $nav_item_photo]
-    set ::nav_img(settings) [$canvas create image 14 448 -anchor nw -image $nav_item_photo]
-}
-if {$hover_account_photo ne ""} {
-    set ::hover_img(account) [$canvas create image 14 64 -anchor nw -image $hover_account_photo -state hidden]
-}
-if {$hover_item_photo ne ""} {
-    set ::hover_img(instance) [$canvas create image 14 202 -anchor nw -image $hover_item_photo -state hidden]
-    set ::hover_img(download) [$canvas create image 14 266 -anchor nw -image $hover_item_photo -state hidden]
-    set ::hover_img(resource) [$canvas create image 14 330 -anchor nw -image $hover_item_photo -state hidden]
-    set ::hover_img(settings) [$canvas create image 14 448 -anchor nw -image $hover_item_photo -state hidden]
-}
+# 侧边栏按钮背景直接绘制
+lassign [::ui_button_colors secondary normal] nav_fill nav_outline
+set ::nav_shape(account) [::ui_round_rect $canvas 14 64 242 64 12 $nav_fill $nav_outline]
+set ::nav_shape(instance) [::ui_round_rect $canvas 14 202 242 50 12 $nav_fill $nav_outline]
+set ::nav_shape(download) [::ui_round_rect $canvas 14 266 242 50 12 $nav_fill $nav_outline]
+set ::nav_shape(resource) [::ui_round_rect $canvas 14 330 242 50 12 $nav_fill $nav_outline]
+set ::nav_shape(settings) [::ui_round_rect $canvas 14 448 242 50 12 $nav_fill $nav_outline]
 
 # 账户
 $canvas create text 24 30 -anchor nw -text "账户" -fill $SECTION -font [list $FONT 9 bold]
@@ -211,26 +189,19 @@ if {$app_version ne ""} {
 }
 
 # 启动按钮
-if {$launch_normal_image ne "" && $launch_hover_image ne ""} {
-    set ::launch_img_item [$canvas create image 736 494 -anchor nw -image $launch_normal_image]
-    set ::launch_has_image 1
-} else {
-    set ::launch_img_item [$canvas create rectangle 736 494 1054 580 -fill "#5f70d9" -outline "#7d8be9"]
-    $canvas create rectangle 982 512 1038 562 -fill "#7f8de9" -outline ""
-    $canvas create polygon {1004 528 1020 537 1004 546} -fill "#ffffff" -outline ""
-    set ::launch_has_image 0
-}
+lassign [::ui_button_colors primary normal] launch_fill launch_outline
+set ::launch_bg [::ui_round_rect $canvas 736 494 318 86 12 $launch_fill $launch_outline]
+lassign [::ui_button_colors tile normal] tile_fill tile_outline
+set ::launch_tile [::ui_round_rect $canvas 982 512 56 50 12 $tile_fill $tile_outline]
+set ::launch_play [$canvas create polygon 1004 529 1004 544 1018 536 -fill "#ffffff" -outline ""]
 $canvas create text 760 520 -anchor w -text "启动游戏" -fill "#ffffff" -font [list $FONT 15 bold]
 $canvas create text 760 549 -anchor w -text $instance_subtitle -fill $LAUNCH_SUB -font [list $FONT 9]
 lappend ::hitboxes [list 736 494 1054 580 launch "启动游戏"]
 
 proc ::launch_hover {on} {
-    if {!$::launch_has_image} { return }
-    if {$on} {
-        $::c itemconfigure $::launch_img_item -image $::launch_hover_image
-    } else {
-        $::c itemconfigure $::launch_img_item -image $::launch_normal_image
-    }
+    set state [expr {$on ? "hover" : "normal"}]
+    ::ui_set_shape_colors $::c $::launch_bg primary $state
+    ::ui_set_shape_colors $::c $::launch_tile tile $state
 }
 
 proc ::motion {x y} {
@@ -244,23 +215,19 @@ proc ::motion {x y} {
     }
     if {$key eq $::hover_key} { return }
     if {$::hover_key ne ""} {
-        if {[info exists ::hover_img($::hover_key)] && $::hover_img($::hover_key) ne ""} {
-            $::c itemconfigure $::hover_img($::hover_key) -state hidden
+        if {$::hover_key eq "launch"} {
+            ::launch_hover 0
+        } elseif {[info exists ::nav_shape($::hover_key)] && $::nav_shape($::hover_key) ne ""} {
+            ::ui_set_shape_colors $::c $::nav_shape($::hover_key) secondary normal
         }
-        if {[info exists ::nav_img($::hover_key)] && $::nav_img($::hover_key) ne ""} {
-            $::c itemconfigure $::nav_img($::hover_key) -state normal
-        }
-        if {$::hover_key eq "launch"} { ::launch_hover 0 }
     }
     set ::hover_key $key
     if {$key ne ""} {
-        if {[info exists ::nav_img($key)] && $::nav_img($key) ne ""} {
-            $::c itemconfigure $::nav_img($key) -state hidden
+        if {$key eq "launch"} {
+            ::launch_hover 1
+        } elseif {[info exists ::nav_shape($key)] && $::nav_shape($key) ne ""} {
+            ::ui_set_shape_colors $::c $::nav_shape($key) secondary hover
         }
-        if {[info exists ::hover_img($key)] && $::hover_img($key) ne ""} {
-            $::c itemconfigure $::hover_img($key) -state normal
-        }
-        if {$key eq "launch"} { ::launch_hover 1 }
         $::c configure -cursor hand2
     } else {
         $::c configure -cursor ""

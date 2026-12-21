@@ -6,6 +6,7 @@ encoding system utf-8
 
 set ui_script_dir [file dirname [file normalize [info script]]]
 source [file join $ui_script_dir ui_window_state.tcl]
+source [file join $ui_script_dir ui_widgets.tcl]
 
 set FONT "Noto Sans CJK SC"
 if {[lsearch -exact [font families] $FONT] < 0} {
@@ -80,14 +81,6 @@ if {$mode eq "file"} {
 set bg_image [::try_photo [file join $asset_dir background.png]]
 set page_bg_image [::try_photo [file join $asset_dir background_page.png]]
 if {$page_bg_image eq ""} { set page_bg_image $bg_image }
-set row_normal [::try_photo [file join $asset_dir row_menu.png]]
-set row_hover [::try_photo [file join $asset_dir row_menu_hover.png]]
-set btn_primary [::try_photo [file join $asset_dir btn_primary.png]]
-set btn_primary_hover [::try_photo [file join $asset_dir btn_primary_hover.png]]
-set btn_secondary [::try_photo [file join $asset_dir btn_secondary.png]]
-set btn_secondary_hover [::try_photo [file join $asset_dir btn_secondary_hover.png]]
-set hover_item_photo [::try_photo [file join $asset_dir hover_item.png]]
-set nav_item_photo [::try_photo [file join $asset_dir nav_item.png]]
 set entry_well [::try_photo [file join $asset_dir entry_well.png]]
 
 catch {ttk::style theme use clam}
@@ -133,36 +126,18 @@ proc ::show_window {width {focus_widget ""}} {
     }
 }
 
-proc ::button_hover {c img_tag image} {
-    if {$img_tag ne "" && $image ne ""} {
-        $c itemconfigure $img_tag -image $image
-    }
-}
-
-proc ::button_enter {c img_tag image} {
-    $c configure -cursor hand2
-    ::button_hover $c $img_tag $image
-}
-
-proc ::button_leave {c img_tag image} {
-    $c configure -cursor ""
-    ::button_hover $c $img_tag $image
-}
-
-proc ::image_button {x y w h normal hover text bg command {fg "#ffffff"}} {
+proc ::solid_button {x y w h variant text command {fg "#ffffff"}} {
     incr ::btn_count
     set c .root.content.canvas
     set tag "uibtn$::btn_count"
-    set img_tag "uibtnimg$::btn_count"
-    if {$normal ne ""} {
-        $c create image $x $y -anchor nw -image $normal -tags [list $tag $img_tag]
-    }
+    lassign [::ui_button_colors $variant normal] fill outline
+    set shape [::ui_round_rect $c $x $y $w $h 12 $fill $outline [list $tag]]
     $c create text [expr {$x + $w / 2}] [expr {$y + $h / 2}] -anchor center -text $text \
         -fill $fg -font [list $::FONT 11] -tags [list $tag]
-    $c bind $tag <Enter> [list ::button_enter $c $img_tag $hover]
-    $c bind $tag <Leave> [list ::button_leave $c $img_tag $normal]
+    $c bind $tag <Enter> [list ::ui_button_enter $c $shape $variant]
+    $c bind $tag <Leave> [list ::ui_button_leave $c $shape $variant]
     $c bind $tag <Button-1> $command
-    return $tag
+    return $shape
 }
 
 proc ::dark_scrollbar {path command} {
@@ -175,20 +150,16 @@ proc ::menu_row {y text} {
     incr ::btn_count
     set c $::page_c
     set tag "uibtn$::btn_count"
-    set img_tag "uibtnimg$::btn_count"
-    if {$::row_normal ne ""} {
-        $c create image 316 $y -anchor nw -image $::row_normal -tags [list $tag $img_tag]
-    }
+    lassign [::ui_button_colors secondary normal] fill outline
+    set shape [::ui_round_rect $c 316 $y 714 64 12 $fill $outline [list $tag]]
     $c create text 340 [expr {$y + 32}] -anchor w -text $text -fill $::FG \
         -font [list $::FONT 12] -tags [list $tag]
     $c create text 1004 [expr {$y + 32}] -anchor e -text "›" -fill $::MUTED \
         -font [list $::FONT 18] -tags [list $tag]
-    if {$::row_normal ne "" && $::row_hover ne ""} {
-        $c bind $tag <Enter> [list ::button_enter $c $img_tag $::row_hover]
-        $c bind $tag <Leave> [list ::button_leave $c $img_tag $::row_normal]
-    }
+    $c bind $tag <Enter> [list ::ui_button_enter $c $shape secondary]
+    $c bind $tag <Leave> [list ::ui_button_leave $c $shape secondary]
     $c bind $tag <Button-1> [list ::result $text]
-    return $tag
+    return $shape
 }
 
 proc ::page_canvas {} {
@@ -229,18 +200,17 @@ proc ::list_photo {path} {
     return $img
 }
 
-proc ::list_row_bg {idx} {
+proc ::list_row_state {idx} {
     if {$idx == $::list_selected || $idx == $::list_hover} {
-        if {$::row_hover ne ""} { return $::row_hover }
+        return hover
     }
-    return $::row_normal
+    return normal
 }
 
 proc ::list_update_bgs {} {
     set total [llength $::list_rows]
     for {set i $::list_offset} {$i < $total && $i < $::list_offset + $::list_visible} {incr i} {
-        set bg [::list_row_bg $i]
-        if {$bg ne ""} { catch {$::page_c itemconfigure rowbg$i -image $bg} }
+        catch {::ui_set_shape_colors $::page_c rowbg$i secondary [::list_row_state $i]}
     }
 }
 
@@ -267,14 +237,9 @@ proc ::list_render {} {
             set y [expr {$::list_row_y + ($i - $::list_offset) * $::list_pitch}]
             set cells [split [lindex $::list_rows $i] "\t"]
             set first [lindex $cells 0]
-            set bg [::list_row_bg $i]
-            if {$bg ne ""} {
-                $c create image $::list_x $y -anchor nw -image $bg -tags [list listrow rowbg$i]
-            } else {
-                $c create rectangle $::list_x $y [expr {$::list_x + $::list_w}] \
-                    [expr {$y + $::list_row_h}] -fill $::PANEL_BG -outline "" \
-                    -tags [list listrow rowbg$i]
-            }
+            lassign [::ui_button_colors secondary [::list_row_state $i]] fill outline
+            ::ui_round_rect $c $::list_x $y $::list_w $::list_row_h 12 $fill $outline \
+                [list listrow rowbg$i]
             set img ""
             if {[info exists ::list_icon_files($first)]} {
                 set img [::list_photo $::list_icon_files($first)]
@@ -400,12 +365,10 @@ proc ::list_wheel {delta x y} {
 
 proc ::page_motion {x y} {
     if {$x >= 14 && $x <= 256 && $y >= 20 && $y <= 70} {
-        if {$::back_normal ne ""} { $::page_c itemconfigure $::back_normal -state hidden }
-        if {$::back_hover ne ""} { $::page_c itemconfigure $::back_hover -state normal }
+        ::ui_set_shape_colors $::page_c $::back_shape secondary hover
         $::page_c configure -cursor hand2
     } else {
-        if {$::back_normal ne ""} { $::page_c itemconfigure $::back_normal -state normal }
-        if {$::back_hover ne ""} { $::page_c itemconfigure $::back_hover -state hidden }
+        ::ui_set_shape_colors $::page_c $::back_shape secondary normal
         $::page_c configure -cursor ""
     }
     if {$::list_active} { ::list_motion $x $y }
@@ -421,14 +384,8 @@ proc ::page_click {x y} {
 
 proc ::page_sidebar {title prompt} {
     set ::page_c .root.content.canvas
-    set ::back_normal ""
-    set ::back_hover ""
-    if {$::nav_item_photo ne ""} {
-        set ::back_normal [$::page_c create image 14 20 -anchor nw -image $::nav_item_photo]
-    }
-    if {$::hover_item_photo ne ""} {
-        set ::back_hover [$::page_c create image 14 20 -anchor nw -image $::hover_item_photo -state hidden]
-    }
+    lassign [::ui_button_colors secondary normal] fill outline
+    set ::back_shape [::ui_round_rect $::page_c 14 20 242 50 12 $fill $outline]
     $::page_c create text 26 45 -anchor w -text "← 返回" -fill $::FG -font [list $::FONT 11 bold]
     $::page_c create text 24 88 -anchor nw -text $title -fill $::FG -font [list $::FONT 15 bold] -width 222
     $::page_c create text 24 140 -anchor nw -text $prompt -fill $::MUTED -font [list $::FONT 9] -width 222
@@ -635,8 +592,8 @@ if {$mode eq "form"} {
         bind $e <Return> $::form_save
         bind $e <KP_Enter> $::form_save
     }
-    ::image_button 708 520 152 44 $::btn_secondary $::btn_secondary_hover $cancel_label $::PANEL_BG {::ui_cancel 1} "#e6eefb"
-    ::image_button 872 520 152 44 $::btn_primary $::btn_primary_hover $ok_label $::PANEL_BG $::form_save "#ffffff"
+    ::solid_button 708 520 152 44 secondary $cancel_label {::ui_cancel 1} "#e6eefb"
+    ::solid_button 872 520 152 44 primary $ok_label $::form_save "#ffffff"
     bind . <Escape> {::ui_cancel 1}
     ::show_window 1080 $first_entry
     vwait forever
@@ -704,10 +661,10 @@ if {$mode eq "info" || $mode eq "error" || $mode eq "yesno"} {
         $c create text 28 78 -anchor nw -text $message -fill $::FG -font [list $::FONT 10] -width 644
     }
     if {$mode eq "yesno"} {
-        ::image_button 356 332 152 44 $::btn_secondary $::btn_secondary_hover "取消" $::BG {::ui_cancel 1} "#e6eefb"
-        ::image_button 520 332 152 44 $::btn_primary $::btn_primary_hover "确定" $::BG {exit 0} "#ffffff"
+        ::solid_button 356 332 152 44 secondary "取消" {::ui_cancel 1} "#e6eefb"
+        ::solid_button 520 332 152 44 primary "确定" {exit 0} "#ffffff"
     } else {
-        ::image_button 520 332 152 44 $::btn_primary $::btn_primary_hover "确定" $::BG {exit 0} "#ffffff"
+        ::solid_button 520 332 152 44 primary "确定" {exit 0} "#ffffff"
     }
     bind . <Escape> {::ui_cancel $::cancel_code}
     ::show_window $W
@@ -744,8 +701,8 @@ if {$mode eq "input"} {
     set ::input_entry $e
     bind $e <Return> $submit
     bind $e <KP_Enter> $submit
-    ::image_button 316 232 152 44 $::btn_secondary $::btn_secondary_hover "取消" $::BG {::ui_cancel 1} "#e6eefb"
-    ::image_button 480 232 152 44 $::btn_primary $::btn_primary_hover "确定" $::BG $submit "#ffffff"
+    ::solid_button 316 232 152 44 secondary "取消" {::ui_cancel 1} "#e6eefb"
+    ::solid_button 480 232 152 44 primary "确定" $submit "#ffffff"
     bind . <Escape> {::ui_cancel 1}
     ::show_window $W $e
     vwait forever
